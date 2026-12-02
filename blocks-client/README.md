@@ -137,36 +137,42 @@ is an admin concern handled by `@seliseblocks/cli-os`'s `notification *` command
 ## Functions And Proxies
 
 ```ts
-// A deployed Blocks function -- sync or async, you get the value:
+// A deployed Blocks function (calls /api/fn/...; the answer is synchronous): you get the value.
+// The target is a function id, or a custom route path the function declares.
 const quote = await blocks.logic.functions.call<{ total: number }>("<functionId>", {
   path: "quotes",
   body: { items: [{ sku: "A1", qty: 2 }] }
 });
+const order = await blocks.logic.functions.call("shop/orders/42", { method: "GET" });
 
-// Or the transport-level result:
-const outcome = await blocks.logic.functions.invoke("<functionId>", { respondAsync: true });
-if (outcome.kind === "accepted") {
-  const run = await blocks.logic.functions.waitForResult(outcome, { timeoutMs: 30_000 });
-}
+// Or the transport-level answer (status, headers, body, requestId):
+const answer = await blocks.logic.functions.invoke("<functionId>");
 
 // A third-party API through a Blocks proxy (upstream URL and keys stay server-side):
 const charge = await blocks.logic.proxy.request("stripe", { path: "charges/ch_123" });
 ```
 
-A failed or timed-out run throws `BlocksFunctionRunError`; platform refusals throw `BlocksApiError`
-(`body.code` is `FUNCTION_INVOKE_*` or `PROXY_GATEWAY_*`). `invokeRaw()` returns the unread `Response`
-for streaming handlers. Creating, saving and deploying functions and configuring proxies is CLI work
-(`blocks logic function|proxy *`).
+Every call sends `x-blocks-key` and the signed-in user's bearer token (`auth: false` for a public function).
+A platform or function error `{ code, message, fix, requestId }` throws `BlocksFunctionError`
+(`code` is `FN_*` or the function's own, `fix` says what to do); it extends `BlocksApiError`, so `status`
+and `body` work as usual. Any other non-2xx, and proxy refusals (`PROXY_GATEWAY_*`), throw `BlocksApiError`.
+`invokeRaw()` returns the unread `Response` for streaming handlers. Creating, saving and deploying functions
+and configuring proxies is CLI work (`blocks logic function|proxy *`).
 
-Writing a function? Its handler types ship type-only under a subpath:
+Writing a function? Its types ship type-only under a subpath:
 
-```js
-/** @type {import("@seliseblocks/client/functions").FunctionHandler} */
-export default async function handler(input, ctx) {
-  ctx.log.info("called", { path: input.path });
-  return { ok: true, region: ctx.env.REGION };
-}
+```ts
+import type { FnHandler } from "@seliseblocks/client/functions";
+
+const hello: FnHandler = async (input, ctx) => {
+  ctx.log.info("called", { path: ctx.request.path });
+  return { hello: ctx.user?.sub ?? "guest", region: ctx.config.REGION };
+};
+export default hello;
 ```
+
+Also `FnMiddleware`, `InitHooks`, `FnContext` (`ctx.db`, `ctx.cache`, `ctx.queue`, `ctx.schedule`, `ctx.channels`,
+`ctx.blocks`, ...) and `FnErrorBody`.
 
 ## Common Runtime Calls
 

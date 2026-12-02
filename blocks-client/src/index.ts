@@ -15,7 +15,7 @@ export type { BlocksHttpClient } from "./http/http-client.js";
 export { BlocksIAMClient } from "./iam/iam-client.js";
 export { BlocksLocalizationClient } from "./localization/localization-client.js";
 export { BlocksLogicClient } from "./logic/logic-client.js";
-export { BlocksFunctionRunError, BlocksFunctionsClient } from "./logic/functions-client.js";
+export { BlocksFunctionError, BlocksFunctionsClient } from "./logic/functions-client.js";
 export { BlocksProxyClient } from "./logic/proxy-client.js";
 export { BlocksMailClient } from "./mail/mail-client.js";
 export { BlocksMfaClient } from "./mfa/mfa-client.js";
@@ -143,14 +143,9 @@ export type {
   BlocksOfflineNotification
 } from "./notifier/types.js";
 export type {
-  BlocksFunctionAccepted,
   BlocksFunctionAnswer,
-  BlocksFunctionCallOptions,
+  BlocksFunctionErrorBody,
   BlocksFunctionInvokeOptions,
-  BlocksFunctionInvokeResult,
-  BlocksFunctionRunResult,
-  BlocksFunctionTerminalStatus,
-  BlocksFunctionWaitOptions,
   BlocksHttpMethod,
   BlocksProxyRequestOptions,
   BlocksQueryValue

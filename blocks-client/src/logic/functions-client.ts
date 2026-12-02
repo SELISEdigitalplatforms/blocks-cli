@@ -1,39 +1,34 @@
 import { BlocksApiError } from "../http/errors.js";
 import { BlocksHttpClient, parseBody } from "../http/http-client.js";
-import {
-  BlocksFunctionAccepted,
-  BlocksFunctionCallOptions,
-  BlocksFunctionInvokeOptions,
-  BlocksFunctionInvokeResult,
-  BlocksFunctionRunResult,
-  BlocksFunctionTerminalStatus,
-  BlocksFunctionWaitOptions
-} from "./types.js";
+import { BlocksFunctionAnswer, BlocksFunctionErrorBody, BlocksFunctionInvokeOptions } from "./types.js";
 import { trimSlashes } from "./route.js";
 
-/** The public function route under the API gateway; the management API is CLI-only. */
-const FUNCTION_API = "/logic/v4/fn";
+/** The public function route: `/api/fn/{functionId}[/...]` or a declared custom route path. */
+const FUNCTION_API = "/api/fn";
 
-const TERMINAL: ReadonlySet<string> = new Set<BlocksFunctionTerminalStatus>([
-  "SUCCEEDED", "FAILED", "TIMED_OUT", "CANCELLED", "RESOURCE_EXCEEDED", "OUTPUT_FAILED"
-]);
+/**
+ * A function call that the platform or the function answered with an error:
+ * the body is `{ code, message, fix, requestId }`. `code` is an `FN_*` platform code or
+ * one the function chose with `ctx.throwError`; `fix` says what the caller can do.
+ * It is a `BlocksApiError`, so `status` and `body` work as for every other Blocks call.
+ */
+export class BlocksFunctionError extends BlocksApiError {
+  readonly code: string;
+  readonly fix: string;
+  readonly requestId: string;
 
-/** A run that finished without an answer: FAILED, TIMED_OUT, CANCELLED or RESOURCE_EXCEEDED. */
-export class BlocksFunctionRunError extends Error {
-  constructor(
-    public readonly runId: string,
-    public readonly status: string,
-    public readonly errorCode?: string | null,
-    public readonly errorMessage?: string | null
-  ) {
-    super(`Function run ${runId} ended ${status}${errorCode ? ` (${errorCode})` : ""}${errorMessage ? `: ${errorMessage}` : ""}`);
-    this.name = "BlocksFunctionRunError";
+  constructor(status: number, statusText: string, body: BlocksFunctionErrorBody) {
+    super(status, statusText, body);
+    this.name = "BlocksFunctionError";
+    this.code = body.code;
+    this.fix = body.fix;
+    this.requestId = body.requestId;
   }
 }
 
 /**
- * Calling deployed Blocks functions from app code. Creating, saving, deploying and
- * inspecting functions is CLI work (`blocks logic function *`), not exposed here.
+ * Calling deployed Blocks functions from app code. Creating, saving and deploying
+ * functions is CLI work (`blocks logic function *`), not exposed here.
  */
 export class BlocksFunctionsClient {
   constructor(
@@ -44,58 +39,40 @@ export class BlocksFunctionsClient {
   /**
    * What: the absolute public URL of a function (optionally with a sub-path).
    * Why: third parties (webhooks, other backends) call the function directly and need its address.
-   * How: callers send this project's `x-blocks-key`, plus a Blocks bearer token unless the trigger is Public.
+   * How: `target` is a function id, or a custom route path the function declares (`orders/42`).
+   * Callers send this project's `x-blocks-key`, plus a Blocks bearer token unless the function is public.
    */
-  url(functionId: string, path?: string): string {
-    return `${this.apiUrl}${routeOf(functionId, path)}`;
+  url(target: string, path?: string): string {
+    return `${this.apiUrl}${routeOf(target, path)}`;
   }
 
   /**
-   * What: invokes a deployed function and returns either its answer or the queued run.
-   * Why: functions run async (202 + poll token) unless deployed as sync, and callers need to know which happened.
-   * How: `kind: "answered"` carries the function's own status/headers/body; `kind: "accepted"` carries
-   * `runId` + `pollToken` for `waitForResult`. Any non-2xx is thrown as `BlocksApiError` -- the platform's
-   * refusals (`FUNCTION_INVOKE_*` codes: 401/403/404/405/413/429/503), a failed or timed-out sync run
-   * (502/504 with `runId`), and a status the function chose itself. Use `call` for just the value.
+   * What: calls a function and returns its answer (status, headers, body).
+   * Why: functions answer synchronously, and some callers need the status or a header, not just the value.
+   * How: `target` is a function id or a declared custom route path. A non-2xx answer with the platform's
+   * error body `{ code, message, fix, requestId }` throws `BlocksFunctionError`; any other non-2xx
+   * (a status the function chose itself, a gateway page) throws `BlocksApiError`.
    */
-  async invoke<T = unknown>(functionId: string, options: BlocksFunctionInvokeOptions = {}): Promise<BlocksFunctionInvokeResult<T>> {
-    const response = await this.invokeRaw(functionId, options);
+  async invoke<T = unknown>(target: string, options: BlocksFunctionInvokeOptions = {}): Promise<BlocksFunctionAnswer<T>> {
+    const response = await this.invokeRaw(target, options);
     const body = await parseBody(response);
-    if (!response.ok) throw new BlocksApiError(response.status, response.statusText, body);
-
-    if (response.status === 202 && isRecord(body) && typeof body.runId === "string") {
-      const accepted: BlocksFunctionAccepted = {
-        kind: "accepted",
-        status: 202,
-        runId: body.runId,
-        runStatus: String(body.status ?? "QUEUED")
-      };
-      if (typeof body.pollToken === "string") accepted.pollToken = body.pollToken;
-      return accepted;
-    }
-
-    const runId = response.headers.get("x-blocks-run-id") ?? undefined;
-    return { kind: "answered", status: response.status, headers: response.headers, body: body as T, ...(runId ? { runId } : {}) };
+    if (!response.ok) throw errorOf(response, body);
+    const requestId = response.headers.get("x-request-id") ?? undefined;
+    return { status: response.status, headers: response.headers, body: body as T, ...(requestId ? { requestId } : {}) };
   }
 
   /**
-   * What: invokes a function and returns the unread `Response`.
+   * What: calls a function and returns the unread `Response`.
    * Why: a streaming function (an `async function*` handler) sends its pieces as they come; reading
    * them needs the body stream, which `invoke` buffers.
    * How: same request as `invoke`. Pass `headers: { Accept: "text/event-stream" }` for Server-Sent
-   * Events (`data:` per piece, then `event: done` or `event: error`); otherwise the pieces arrive as
-   * chunked text. Never throws on a non-2xx status -- check `response.ok`.
+   * Events; otherwise the pieces arrive as chunked text. Never throws on a non-2xx status -- check `response.ok`.
    */
-  invokeRaw(functionId: string, options: BlocksFunctionInvokeOptions = {}): Promise<Response> {
+  invokeRaw(target: string, options: BlocksFunctionInvokeOptions = {}): Promise<Response> {
     const headers = new Headers(options.headers);
     if (!headers.has("Accept")) headers.set("Accept", "application/json");
-    const prefer = [
-      options.respondAsync ? "respond-async" : undefined,
-      options.waitSeconds !== undefined ? `wait=${Math.max(0, Math.floor(options.waitSeconds))}` : undefined
-    ].filter(Boolean);
-    if (prefer.length > 0) headers.set("Prefer", prefer.join(", "));
 
-    return this.http.send(routeOf(functionId, options.path), {
+    return this.http.send(routeOf(target, options.path), {
       auth: options.auth,
       body: options.body,
       headers,
@@ -106,120 +83,33 @@ export class BlocksFunctionsClient {
   }
 
   /**
-   * What: reads a queued run's status and, once it finished, its result.
-   * Why: an async invocation answers 202 at once; this is how its outcome is collected.
-   * How: pass the `runId` and `pollToken` from the 202. No user session is needed -- the token is
-   * the capability -- and any wrong, expired or foreign token is the same 404.
-   */
-  async getResult(runId: string, pollToken: string, options: { signal?: AbortSignal } = {}): Promise<BlocksFunctionRunResult> {
-    const response = await this.http.send(`${FUNCTION_API}/runs/${encodeURIComponent(runId)}/result`, {
-      auth: false,
-      headers: { Accept: "application/json", "x-poll-token": pollToken },
-      signal: options.signal
-    });
-    const body = await parseBody(response);
-    if (!response.ok) throw new BlocksApiError(response.status, response.statusText, body);
-    return body as BlocksFunctionRunResult;
-  }
-
-  /**
-   * What: the full run record (input, result, attempts, timings) for a signed-in caller.
-   * Why: an admin screen or a caller without a poll token may need the whole run.
-   * How: requires the `blocks-logic::function::read` permission; reads within the caller's own tenant.
-   */
-  getRun<T = Record<string, unknown>>(runId: string): Promise<T> {
-    return this.http.request<T>(`${FUNCTION_API}/runs/${encodeURIComponent(runId)}`);
-  }
-
-  /**
-   * What: polls a queued run until it finishes.
-   * Why: turns the 202 + poll token into the final outcome without hand-written polling.
-   * How: resolves with the terminal `BlocksFunctionRunResult` (check `status`); rejects on `timeoutMs`
-   * (the run itself keeps going) or `signal` abort.
-   */
-  async waitForResult(
-    accepted: Pick<BlocksFunctionAccepted, "runId" | "pollToken">,
-    options: BlocksFunctionWaitOptions = {}
-  ): Promise<BlocksFunctionRunResult> {
-    if (!accepted.pollToken) {
-      throw new Error(`Run ${accepted.runId} has no poll token; read it with getRun() (needs function::read) instead.`);
-    }
-    const interval = options.intervalMs ?? 1000;
-    const deadline = Date.now() + (options.timeoutMs ?? 60_000);
-    for (;;) {
-      const result = await this.getResult(accepted.runId, accepted.pollToken, { signal: options.signal });
-      if (TERMINAL.has(result.status)) return result;
-      if (Date.now() + interval > deadline) {
-        throw new Error(`Run ${accepted.runId} is still ${result.status}; stopped waiting (the run continues).`);
-      }
-      await delay(interval, options.signal);
-    }
-  }
-
-  /**
-   * What: invokes a function and returns its value, however it was deployed.
+   * What: calls a function and returns its value.
    * Why: most callers want the handler's return value, not the transport details.
-   * How: a sync answer's body is returned as is; an async run is awaited and its result parsed. A
-   * returned `{ statusCode, headers, body }` is unwrapped to `body` (a 4xx/5xx `statusCode` throws
-   * `BlocksApiError`). A run that fails throws `BlocksFunctionRunError`.
+   * How: the answer's body, parsed. Errors throw as in `invoke` (`BlocksFunctionError` for the
+   * `{ code, message, fix, requestId }` body).
    */
-  async call<T = unknown>(functionId: string, options: BlocksFunctionCallOptions = {}): Promise<T> {
-    const outcome = await this.invoke<T>(functionId, options);
-    if (outcome.kind === "answered") return outcome.body;
-
-    const run = await this.waitForResult(outcome, options);
-    if (run.status !== "SUCCEEDED" && run.status !== "OUTPUT_FAILED") {
-      throw new BlocksFunctionRunError(run.runId, run.status, run.errorCode, run.errorMessage);
-    }
-    const value = parseResult(run.result);
-    if (isHttpResponseShape(value)) {
-      if (value.statusCode >= 400) throw new BlocksApiError(value.statusCode, "", value.body);
-      return value.body as T;
-    }
-    return value as T;
+  async call<T = unknown>(target: string, options: BlocksFunctionInvokeOptions = {}): Promise<T> {
+    return (await this.invoke<T>(target, options)).body;
   }
 }
 
-function routeOf(functionId: string, path?: string): string {
-  if (!functionId) throw new Error("A function id is required.");
+function errorOf(response: Response, body: unknown): BlocksApiError {
+  if (isErrorBody(body)) return new BlocksFunctionError(response.status, response.statusText, body);
+  return new BlocksApiError(response.status, response.statusText, body);
+}
+
+function isErrorBody(body: unknown): body is BlocksFunctionErrorBody {
+  if (typeof body !== "object" || body === null) return false;
+  const record = body as Record<string, unknown>;
+  return typeof record.code === "string" && typeof record.message === "string" && typeof record.requestId === "string"
+    && typeof record.fix === "string";
+}
+
+/** Each segment is encoded; the slashes of a custom route path stay. */
+function routeOf(target: string, path?: string): string {
+  const root = trimSlashes(target ?? "");
+  if (!root) throw new Error("A function id or route path is required.");
   const suffix = trimSlashes(path ?? "");
-  const root = `${FUNCTION_API}/${encodeURIComponent(functionId)}`;
-  return suffix ? `${root}/${suffix}` : root;
-}
-
-function parseResult(result: string | null | undefined): unknown {
-  if (result === null || result === undefined || result === "") return undefined;
-  try {
-    return JSON.parse(result);
-  } catch {
-    return result;
-  }
-}
-
-/** The handler's HTTP-answer shape (`FunctionHttpResponse`): `statusCode` plus only `headers`/`body`. */
-function isHttpResponseShape(value: unknown): value is { statusCode: number; headers?: unknown; body?: unknown } {
-  if (!isRecord(value) || typeof value.statusCode !== "number") return false;
-  return Object.keys(value).every((key) => key === "statusCode" || key === "headers" || key === "body");
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function delay(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(signal.reason ?? new Error("Aborted"));
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(signal?.reason ?? new Error("Aborted"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
+  const joined = suffix ? `${root}/${suffix}` : root;
+  return `${FUNCTION_API}/${joined.split("/").map(encodeURIComponent).join("/")}`;
 }
