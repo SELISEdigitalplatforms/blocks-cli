@@ -41,6 +41,14 @@ npm test
 
 The root test gate includes `scripts/lint-docs-commands.mjs`, which checks every `blocks …` command in the consumer-facing READMEs, agent guides and `docs/AI_ROUTING_GUIDE.md` is registered, and checks that project-authenticated requests carry an explicit tenant id and composed commands forward account/project/API context. It also verifies that the generated command catalog is current.
 
+After changing a CLI endpoint, also run the endpoint sweep, which checks every CLI route+verb against the service controllers:
+
+```bash
+cd blocks-cli && npm run verify:endpoints
+```
+
+It reads the sibling checkouts blocks-os-net-react (the `os`, `data`, `logic`, `localization` and `monitor` areas), blocks-iam and blocks-release, cloned next to this repository's checkout. A sibling that is not checked out is reported as skipped. blocks-os, blocks-data, blocks-logic, blocks-monitor and blocks-localization are retired (merged into blocks-os-net-react); the sweep never reads them.
+
 ## Command catalog
 
 `blocks --help --json`, `blocks help <family>`, and `blocks help <command>` are served from `blocks-cli/src/lib/command-catalog.ts`, which is **generated** — do not edit it by hand.
