@@ -1,5 +1,6 @@
 import { getAccountSession, getImpersonatedProjectSession } from "./auth.js";
 import { readConfig, resolveAccountProfile } from "./config.js";
+import { BlocksApiError } from "./errors.js";
 import { redactSecrets } from "./redact.js";
 
 type RequestOptions = {
@@ -105,7 +106,9 @@ export async function blocksRequest<T>(path: string, options: RequestOptions = {
 
   if (!response.ok) {
     const detail = errorDetail(data);
-    throw new Error(`Blocks API ${response.status} ${response.statusText}${detail}`);
+    // Same message as ever; the status and the redacted body ride along so a command can
+    // map a documented error code (errors.ts) without parsing this text.
+    throw new BlocksApiError(`Blocks API ${response.status} ${response.statusText}${detail}`, response.status, redactSecrets(data));
   }
 
   if (typeof data === "string" && looksLikeHtml(data)) {

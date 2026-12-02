@@ -66,28 +66,32 @@
   },
   "iam users create": {
     "summary": "Create an IAM user.",
-    "details": "Requires --email or --user-name; omit --password to let the user set their own via activation mail."
+    "details": "Requires --email or --user-name; omit --password to let the user set their own via activation mail. Your role in the root project needs blocks-iam::iam::create-users (permission_required otherwise). An email that is already a member of the organization is refused with user_already_member and nothing changes: look the user up with `iam users exists` and change their roles with `iam users access grant`."
   },
   "iam users update": {
     "summary": "Update an existing IAM user's profile fields (sparse patch: omitted fields are kept). Roles/permissions/MFA belong to 'iam users access grant' and the MFA commands.",
-    "positional": "<id>"
+    "positional": "<id>",
+    "details": "Your role in the root project needs blocks-iam::iam::update-user-profiles (permission_required otherwise)."
   },
   "iam users activate": {
     "summary": "Enable a disabled IAM user account.",
     "positional": "<userId>",
-    "details": "Not the same as the user completing their own activation link. --reason is required (IAM's activate request requires it; deactivate takes none) and is refused locally with reason_required when missing."
+    "details": "Not the same as the user completing their own activation link. --reason is required (IAM's activate request requires it; deactivate takes none) and is refused locally with reason_required when missing. Your role in the root project needs blocks-iam::iam::activate-users (permission_required otherwise). Activating changes the account in every organization, so IAM allows it only from the default organization (default_organization_required); to remove a user from one organization use `iam users access revoke`."
   },
   "iam users deactivate": {
     "summary": "Disable an IAM user account, suspending their access.",
-    "positional": "<userId>"
+    "positional": "<userId>",
+    "details": "Your role in the root project needs blocks-iam::iam::deactivate-users (permission_required otherwise). Deactivating changes the account in every organization, so IAM allows it only from the default organization (default_organization_required); to remove a user from one organization use `iam users access revoke`."
   },
   "iam users access grant": {
     "summary": "Grant roles or permissions to an IAM user.",
-    "positional": "<userId>"
+    "positional": "<userId>",
+    "details": "Your role in the root project needs blocks-iam::iam::manage-user-roles (permission_required otherwise). A non-empty --roles/--permissions list REPLACES that organization's list and an omitted one is kept; an empty parsed list (--roles \",\") would clear it, so it is refused before any request with empty_list_flag. A grant above your own role is refused with access_grant_not_allowed."
   },
   "iam users access revoke": {
     "summary": "Revoke an IAM user's roles and permissions.",
-    "positional": "<userId>"
+    "positional": "<userId>",
+    "details": "Your role in the root project needs blocks-iam::iam::revoke-user-access (permission_required otherwise)."
   },
   "iam users exists": {
     "summary": "Check whether an IAM user with this email exists.",
@@ -191,15 +195,17 @@
     "summary": "Save the tenant's MFA policy."
   },
   "mfa totp setup": {
-    "summary": "Start TOTP enrollment for the impersonated user."
+    "summary": "Start TOTP enrollment for the impersonated user.",
+    "details": "Fails with totp_unavailable when IAM cannot read the TOTP secret store; retry later."
   },
   "mfa totp verify-setup": {
     "summary": "Confirm TOTP enrollment.",
-    "positional": "<code>"
+    "positional": "<code>",
+    "details": "Fails with totp_unavailable when IAM cannot read the TOTP secret store; retry later."
   },
   "mfa totp enable": {
     "summary": "Composed enrollment: totp setup -> (scan the printed QR/secret, enter the code -- interactively prompted if --code is omitted) -> totp...",
-    "details": "Composed enrollment: totp setup -> (scan the printed QR/secret, enter the code -- interactively prompted if --code is omitted) -> totp verify-setup -> method set --mfa-type <n> -> backup-codes generate. One sitting, one confirmation. Non-interactive callers must pass --code or receive interactive_input_required. --mfa-type is required and not defaulted: pass IAM UserMfaType 1 for TOTP (the same value plain mfa method set expects)."
+    "details": "Composed enrollment: totp setup -> (scan the printed QR/secret, enter the code -- interactively prompted if --code is omitted) -> totp verify-setup -> method set --mfa-type <n> -> backup-codes generate. One sitting, one confirmation. Non-interactive callers must pass --code or receive interactive_input_required. --mfa-type is required and not defaulted: pass IAM UserMfaType 1 for TOTP (the same value plain mfa method set expects). Stops with totp_unavailable when IAM cannot read the TOTP secret store; retry later."
   },
   "mfa generate": {
     "summary": "Send an OTP challenge; returns an mfaId to pass to resend/verify."
@@ -211,7 +217,7 @@
   "mfa verify": {
     "summary": "Verify an OTP or step-up challenge.",
     "positional": "<mfaId> <code>",
-    "details": "--auth-type is the UserMfaType that issued it."
+    "details": "--auth-type is the UserMfaType that issued it. Fails with totp_unavailable when IAM cannot read the TOTP secret store; retry later."
   },
   "mfa method set": {
     "summary": "Switch the impersonated user's active MFA method.",
