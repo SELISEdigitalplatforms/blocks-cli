@@ -64,7 +64,7 @@ function stderrJson(result) {
 }
 
 async function startServer() {
-  const state = { requests: [], schedules: new Map(), nextId: 1, updateBodies: [], deleteIds: [] };
+  const state = { requests: [], schedules: new Map(), nextId: 1, updateBodies: [], deleteIds: [], listBodies: [], failList: false };
 
   const server = createServer(async (request, response) => {
     const chunks = [];
@@ -133,17 +133,32 @@ async function startServer() {
       else { state.schedules.delete(id); result = { isSuccess: true }; }
     } else if (path === "/logic/v4/Scheduler/GetSchedules" && request.method === "POST") {
       const parsed = bodyText ? JSON.parse(bodyText) : {};
+      state.listBodies.push(parsed);
+      // Like GetSchedulesRequestDto: SearchKey is a non-nullable string, so a body
+      // without it fails model validation before the controller runs.
+      if (typeof parsed.SearchKey !== "string") {
+        response.statusCode = 400;
+        response.setHeader("content-type", "application/json");
+        response.end(JSON.stringify({ errors: { SearchKey: ["The SearchKey field is required."] }, status: 400 }));
+        return;
+      }
+      if (state.failList) {
+        response.statusCode = 500;
+        response.setHeader("content-type", "application/json");
+        response.end(JSON.stringify({ isSuccess: false, errors: { Scheduler: "store unavailable" } }));
+        return;
+      }
       let items = [...state.schedules.values()].map((s) => {
         const copy = structuredClone(s);
         // API may or may not return signingSecret — we still strip in CLI.
         return copy;
       });
-      if (parsed.Search || parsed.search) {
-        const q = String(parsed.Search || parsed.search).toLowerCase();
+      if (parsed.SearchKey) {
+        const q = parsed.SearchKey.toLowerCase();
         items = items.filter((s) => s.name.toLowerCase().includes(q));
       }
-      const page = Number(parsed.PageNumber ?? parsed.pageNumber ?? parsed.Page ?? parsed.page ?? 0);
-      const pageSize = Number(parsed.PageSize ?? parsed.pageSize ?? 10);
+      const page = Number(parsed.PageNumber ?? 0);
+      const pageSize = Number(parsed.PageSize ?? 10);
       result = { data: items.slice(page * pageSize, page * pageSize + pageSize), totalCount: items.length };
     } else {
       result = { __httpStatus: 500, __httpBody: { error: `${request.method} ${path}` } };
@@ -373,5 +388,79 @@ test("scheduler: list empty (Example 6)", async () => {
     const r = await run(["logic", "scheduler", "list", ...ctx(server.url)], { cwd, env });
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(parseJson(r.stdout), { data: [], totalCount: 0 });
+  } finally { await server.close(); }
+});
+
+test("scheduler: list sends SearchKey \"\" and only the DTO fields (report 58ec9cb8: H1)", async () => {
+  const { cwd, configDir } = await makeWorkspace();
+  const server = await startServer();
+  try {
+    await writeProjectAuth(configDir, server.url);
+    const env = testEnv(configDir);
+    for (const name of ["Club sync", "Nightly"]) {
+      const created = await run([
+        "logic", "scheduler", "create", "--name", name, "--cron", "0 * * * *",
+        "--url", "https://example.test/x", "--yes", ...ctx(server.url)
+      ], { cwd, env });
+      assert.equal(created.status, 0, created.stderr);
+    }
+    const r = await run(["logic", "scheduler", "list", ...ctx(server.url)], { cwd, env });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(server.state.listBodies.at(-1), { SearchKey: "", PageNumber: 0, PageSize: 10 });
+    assert.equal(parseJson(r.stdout).totalCount, 2);
+  } finally { await server.close(); }
+});
+
+test("scheduler: list --search sends it as SearchKey (H2)", async () => {
+  const { cwd, configDir } = await makeWorkspace();
+  const server = await startServer();
+  try {
+    await writeProjectAuth(configDir, server.url);
+    const env = testEnv(configDir);
+    for (const name of ["Club sync", "Nightly"]) {
+      await run([
+        "logic", "scheduler", "create", "--name", name, "--cron", "0 * * * *",
+        "--url", "https://example.test/x", "--yes", ...ctx(server.url)
+      ], { cwd, env });
+    }
+    const r = await run(["logic", "scheduler", "list", "--search", "club", ...ctx(server.url)], { cwd, env });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(server.state.listBodies.at(-1), { SearchKey: "club", PageNumber: 0, PageSize: 10 });
+    const body = parseJson(r.stdout);
+    assert.equal(body.totalCount, 1);
+    assert.equal(body.data[0].name, "Club sync");
+  } finally { await server.close(); }
+});
+
+test("scheduler: update looks the schedule up with SearchKey \"\" (H3)", async () => {
+  const { cwd, configDir } = await makeWorkspace();
+  const server = await startServer();
+  try {
+    await writeProjectAuth(configDir, server.url);
+    const env = testEnv(configDir);
+    const created = parseJson((await run([
+      "logic", "scheduler", "create", "--name", "U", "--cron", "0 * * * *",
+      "--url", "https://example.test/u", "--yes", ...ctx(server.url)
+    ], { cwd, env })).stdout);
+    const r = await run(["logic", "scheduler", "update", created.itemId, "--cron", "5 * * * *", "--yes", ...ctx(server.url)], { cwd, env });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(server.state.listBodies, [{ SearchKey: "", PageNumber: 0, PageSize: 100 }]);
+    assert.equal(server.state.schedules.get(created.itemId).cronExpression, "5 * * * *");
+  } finally { await server.close(); }
+});
+
+test("scheduler: a GetSchedules error is reported once as command_failed (C8)", async () => {
+  const { cwd, configDir } = await makeWorkspace();
+  const server = await startServer();
+  try {
+    await writeProjectAuth(configDir, server.url);
+    const env = testEnv(configDir);
+    server.state.failList = true;
+    const r = await run(["logic", "scheduler", "list", ...ctx(server.url)], { cwd, env });
+    assert.equal(r.status, 1);
+    const error = stderrJson(r);
+    assert.equal(error.code, "command_failed");
+    assert.match(error.message, /store unavailable/);
+    assert.equal(server.state.listBodies.length, 1);
   } finally { await server.close(); }
 });
