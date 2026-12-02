@@ -100,7 +100,7 @@ export async function notifierNotify(argv: string[]): Promise<void> {
       const names = projectKey ? (await configurationNames(projectKey, flags)) : [];
       if (names.includes(String(body.configurationName))) {
         throw new CliActionableError(
-          `The project has '${String(body.configurationName)}', but blocks-logic looks configurations up in the root project for a CLI (impersonated) send, so it cannot be sent from the CLI yet.`,
+          `The project has '${String(body.configurationName)}', but Blocks OS (Logic area) looks configurations up in the root project for a CLI (impersonated) send, so it cannot be sent from the CLI yet.`,
           "notify_impersonation_unsupported",
           "Send it from the app with @seliseblocks/client (blocks.notifier.notify) as a user whose role has blocks-logic::notifier::send.",
           errors

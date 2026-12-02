@@ -473,7 +473,7 @@ Same rules as everywhere else: `--dry-run` before any mutating command, then `--
 
 **`--file` means two different things depending on the command.** Everywhere else in this CLI (`--body '<json>'`/`--file <path.json>`), `--file` is a JSON payload file read by `jsonBodyFlag`. On the `data files *` upload commands (`upload-to-url`, `upload-to-local-storage`), `--file` is instead the local binary file to read and upload - there is no JSON payload involved. Don't conflate the two: passing a JSON path to `data files upload-to-local-storage --file` uploads the JSON text as the file's bytes, it does not set a request body.
 
-**Prefer the composed `data files upload` over the manual steps below.** For cloud storage it creates the file/version metadata (declaring size, content type and a SHA-256 checksum), PUTs the bytes with the headers the server names, and -- when the storage configuration requires completion for the access modifier -- completes the upload so blocks-data verifies it and promotes it out of quarantine, failing with the `rejectionReason` if verification rejects it. For local storage it performs one multipart call. `--object-access-level Creator|Organization` and `--inherits-parent-access=false` set the file's default access. Either path creates the visible object directly—there is no DMS registration step:
+**Prefer the composed `data files upload` over the manual steps below.** For cloud storage it creates the file/version metadata (declaring size, content type and a SHA-256 checksum), PUTs the bytes with the headers the server names, and -- when the storage configuration requires completion for the access modifier -- completes the upload so Blocks OS (Data area) verifies it and promotes it out of quarantine, failing with the `rejectionReason` if verification rejects it. For local storage it performs one multipart call. `--object-access-level Creator|Organization` and `--inherits-parent-access=false` set the file's default access. Either path creates the visible object directly—there is no DMS registration step:
 
 ```bash
 blocks data files upload --file ./invoice.pdf --access-modifier Public --dry-run --json
@@ -640,14 +640,14 @@ blocks notifier mark-read <notificationId> --dry-run --json
 blocks notifier mark-all-read --dry-run --json
 ```
 
-A send needs `blocks-logic::notifier::send` on your role (401 → `permission_required`). blocks-logic
-still resolves configurations in the root project for the CLI's impersonated session, so sending
+A send needs `blocks-logic::notifier::send` on your role (401 → `permission_required`). Blocks OS
+(Logic area) still resolves configurations in the root project for the CLI's impersonated session, so sending
 through a project's own configuration fails with `notify_impersonation_unsupported` until that is
 fixed server-side — send from the app with `@seliseblocks/client` meanwhile.
 
 ## Logic: Functions
 
-Serverless Node 24 handlers on blocks-logic (`/logic/v4/Functions/*`). The lifecycle is **create → save (working copy) → test → deploy**; saving never changes what callers get, and trigger settings are snapshotted at deploy.
+Serverless Node 24 handlers on Blocks OS (Logic area), at `/logic/v4/Functions/*`. The lifecycle is **create → save (working copy) → test → deploy**; saving never changes what callers get, and trigger settings are snapshotted at deploy.
 
 ```bash
 blocks logic function create --name shipping-quote --template minimal --dry-run --json
@@ -701,13 +701,13 @@ blocks storage config save --item-id <id> --update --max-file-size-bytes <n> --y
 blocks storage config delete <name> --dry-run --json
 ```
 
-`--secret-key`, `--access-key`, `--password`, and `--connection-string` are secrets, sent on create only; blocks-os keeps them in SecretStore. `list`/`get` never return a secret value: each secret has a status field (`connectionStringStatus`, `secretKeyStatus`, `accessKeyStatus`, `passwordStatus`, `sftpSecretKeyStatus`: `none`, `active`, `locked`, `archived`, `missing`, `unavailable`). The CLI also redacts secret-named fields in `--dry-run`, `list` and `get` output.
+`--secret-key`, `--access-key`, `--password`, and `--connection-string` are secrets, sent on create only; Blocks OS (Os area) keeps them in SecretStore. `list`/`get` never return a secret value: each secret has a status field (`connectionStringStatus`, `secretKeyStatus`, `accessKeyStatus`, `passwordStatus`, `sftpSecretKeyStatus`: `none`, `active`, `locked`, `archived`, `missing`, `unavailable`). The CLI also redacts secret-named fields in `--dry-run`, `list` and `get` output.
 
-An update can change only the upload settings (`--upload-url-expiry-seconds`, `--download-url-expiry-seconds`, `--max-file-size-bytes`, `--upload-completion-required-for Public,Private`). The provider and its credentials are fixed at create: blocks-os drops them on an update and still reports success, so the CLI refuses them (`delete` and re-create to change them). The four upload settings are read from the stored record and carried, because the server resets any left out.
+An update can change only the upload settings (`--upload-url-expiry-seconds`, `--download-url-expiry-seconds`, `--max-file-size-bytes`, `--upload-completion-required-for Public,Private`). The provider and its credentials are fixed at create: Blocks OS (Os area) drops them on an update and still reports success, so the CLI refuses them (`delete` and re-create to change them). The four upload settings are read from the stored record and carried, because the server resets any left out.
 
 ## Captcha
 
-Project-scoped login-captcha configuration via `/os/v4/captcha/*` (blocks-os). blocks-iam enforces the FIRST enabled configuration in id order at login; the CLI reports it as `activeForLogin`.
+Project-scoped login-captcha configuration via `/os/v4/captcha/*` (the Blocks OS Os area). blocks-iam enforces the FIRST enabled configuration in id order at login; the CLI reports it as `activeForLogin`.
 
 ```bash
 blocks captcha list --json
@@ -722,7 +722,7 @@ blocks captcha delete <id> --dry-run --json                      # also retires 
 
 ## Secrets
 
-The project's secret store via `/os/v4/Secrets/*` (blocks-os). One record per secret with status (`active`|`locked`|`deleted`), an optional access list, rotation history and an audit trail. **The CLI never prints a secret value**: there is no read-value command, `get`/`list`/`audit` return metadata only, and dry-run output redacts values. If a user needs to read a value, that happens in the Blocks portal.
+The project's secret store via `/os/v4/Secrets/*` (the Blocks OS Os area). One record per secret with status (`active`|`locked`|`deleted`), an optional access list, rotation history and an audit trail. **The CLI never prints a secret value**: there is no read-value command, `get`/`list`/`audit` return metadata only, and dry-run output redacts values. If a user needs to read a value, that happens in the Blocks portal.
 
 ```bash
 blocks secrets list --json
