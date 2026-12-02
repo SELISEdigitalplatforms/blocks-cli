@@ -264,3 +264,95 @@ export function validateSecurityEntries(rules: Record<string, unknown>): string[
   });
   return errors;
 }
+
+/** PolicyOperator in Genesis (`ServiceEnums.cs`): 0-14 by declaration order, then the two lookups. */
+const POLICY_OPERATORS = [
+  "EQUAL",
+  "NOT_EQUAL",
+  "GREATER_THAN",
+  "GREATER_THAN_OR_EQUAL",
+  "LESS_THAN",
+  "LESS_THAN_OR_EQUAL",
+  "CONTAIN",
+  "NOT_CONTAIN",
+  "IN",
+  "NOT_IN",
+  "START_WITH",
+  "END_WITH",
+  "IS_NULL",
+  "IS_NOT_NULL",
+  "REGEX",
+  "EXISTS_IN",
+  "NOT_EXISTS_IN"
+];
+const LOOKUP_OPERATORS = new Set(["EXISTS_IN", "NOT_EXISTS_IN"]);
+
+/** Names a rule's operator, whether the file holds the name (any case) or the integer; undefined when unknown. */
+function policyOperatorName(operator: unknown): string | undefined {
+  if (typeof operator === "number") {
+    return Number.isInteger(operator) ? POLICY_OPERATORS[operator] : undefined;
+  }
+  if (typeof operator !== "string") return undefined;
+  const trimmed = operator.trim();
+  if (/^\d+$/.test(trimmed)) return POLICY_OPERATORS[Number(trimmed)];
+  const upper = trimmed.toUpperCase();
+  return POLICY_OPERATORS.includes(upper) ? upper : undefined;
+}
+
+const isNonEmptyString = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+
+/**
+ * Shape-checks the cross-schema lookup rules in a policy's ruleGroup tree (rules, then
+ * nestedGroups recursively), collecting problems into `errors`. Returns whether the tree
+ * holds an EXISTS_IN/NOT_EXISTS_IN rule. Server-side checks (target and field fit, system
+ * schemas, WHERE limits) stay with the server; a reference's `filter` is not walked.
+ */
+function checkPolicyRuleGroup(group: unknown, label: string, errors: string[]): boolean {
+  if (!isRecord(group)) return false;
+  let hasLookup = false;
+
+  for (const rule of Array.isArray(group.rules) ? group.rules : []) {
+    if (!isRecord(rule) || rule.operator === undefined) continue;
+    const operator = policyOperatorName(rule.operator);
+    if (!operator) {
+      errors.push(`${label}: unknown operator '${String(rule.operator)}'`);
+      continue;
+    }
+    if (!LOOKUP_OPERATORS.has(operator)) continue;
+
+    hasLookup = true;
+    const reference = isRecord(rule.reference) ? rule.reference : undefined;
+    if (!isNonEmptyString(reference?.schemaName)) {
+      errors.push(`${label}: ${operator} needs reference.schemaName`);
+    }
+    if (reference && reference.fieldName !== undefined && !isNonEmptyString(reference.fieldName)) {
+      errors.push(`${label}: ${operator} reference.fieldName must be a non-empty field name when set`);
+    }
+  }
+
+  for (const nested of Array.isArray(group.nestedGroups) ? group.nestedGroups : []) {
+    if (checkPolicyRuleGroup(nested, label, errors)) hasLookup = true;
+  }
+  return hasLookup;
+}
+
+/**
+ * Checks the `policies` of a rules document before anything is sent: every operator is
+ * a known PolicyOperator, each EXISTS_IN/NOT_EXISTS_IN rule names its target schema, and
+ * no deny policy (`isAllowPolicy: false`) uses a lookup rule -- the service refuses that,
+ * and a refusal mid-deploy would leave the security entries already written.
+ */
+export function validatePolicyRules(rules: Record<string, unknown>): string[] {
+  if (!Array.isArray(rules.policies)) return [];
+
+  const errors: string[] = [];
+  rules.policies.forEach((policy: unknown, index: number) => {
+    if (!isRecord(policy)) return;
+    const label = isNonEmptyString(policy.policyName) ? `policy '${policy.policyName}'` : `policies[${index}]`;
+    const hasLookup = checkPolicyRuleGroup(policy.ruleGroup, label, errors);
+    if (hasLookup && policy.isAllowPolicy === false) {
+      errors.push(`${label}: EXISTS_IN/NOT_EXISTS_IN cannot be used in a deny policy`);
+    }
+  });
+  return errors;
+}

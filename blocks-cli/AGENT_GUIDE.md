@@ -449,6 +449,14 @@ blocks data rules deploy --yes --json
 1 CLS (CLS needs `fieldNames`), and `accessLevel` 0 Inherited / 1 User / 2 Public / 3 Custom. They are
 checked before anything is sent, and a missing target schema fails the deploy before any write.
 
+`policies[].ruleGroup` is copied verbatim by pull and deploy, including the cross-schema lookup
+operators `EXISTS_IN` (15) and `NOT_EXISTS_IN` (16) with `reference: { schemaName, fieldName?, filter? }`
+(`fieldName` defaults to `ItemId`). `data validate` and `data rules deploy` check the shape offline
+before any write: every `operator` is a PolicyOperator name (any case) or 0-16, each lookup rule has a
+`reference.schemaName`, and a deny policy (`isAllowPolicy: false`) holds no lookup rule, in `rules`
+and in `nestedGroups`. Whether the target schema and field fit is checked by the server only; its
+refusal reason is shown as the error.
+
 Reload Data schema configuration only after approval:
 
 ```bash
@@ -834,8 +842,11 @@ The binding lives in `blocks.json` as `repo: { provider, fullName, url, branch }
 - `project_create_failed`: creation was rejected; inspect `message`, then run `blocks projects list --json` before deciding whether to retry.
 - `json_payload_shell_mangled` (any `--body`/`--file` command): the shell mangled the JSON before the CLI saw it - PowerShell removes the inner double quotes, cmd.exe leaves the outer single quotes attached. Do not rewrite the JSON; write the payload to a file and pass `--file <path.json>`, or use the escaped form the message names.
 - `invalid_validation_type` (from `data validation save`): the message lists the accepted type names; re-run with one of them.
-- `missing_validation_value` / `missing_validation_secondary_value` (from `data validation save`): pass `--value`, and `--secondary-value` too for `lengthrange`/`range`. Only `--type notempty` takes no value.
-- `validation_rules_conflict` (from `data validation save`): `--type` and a `validations` array in `--body`/`--file` both describe the rule list. Keep one.
+- `missing_validation_value` / `missing_validation_secondary_value` (from `data validation save`): pass `--value`, and `--secondary-value` too for `lengthrange`/`range`. Only `--type notempty` and `uniqueitems` take no value. `reference`/`notexistsin` take the target schema name (optional `--secondary-value` target field, default ItemId); `in`/`notin` a comma-separated list with at least one item.
+- `invalid_validation_value` (from `data validation save`): `minitems`/`maxitems` need a whole number of 0 or more.
+- `unexpected_validation_value` (from `data validation save`): `--type uniqueitems` takes no `--value`; drop it.
+- `invalid_evaluation_version` (from `data validation save`): `--evaluation-version` is 0, 1, 2 or 3. A rule built from flags defaults to 3 (like the console: `notempty` also fails an insert that leaves the field out); pass `0` only to keep the legacy behaviour on purpose. Rules in a `--body`/`--file` `validations` array are sent as given, so set `evaluationVersion` there.
+- `validation_rules_conflict` (from `data validation save`): `--type` (or `--evaluation-version`) and a `validations` array in `--body`/`--file` both describe the rule list. Keep one.
 - `missing_validation_rules` (from `data validation save`): pass one rule as `--type <name> --value <value>`, or several as a `validations` array via `--body`/`--file`.
 - `gatewayReload.ok: false` in a successful data mutation: the write was applied and only the reload failed, so the change is stored but not live. Run `blocks data reload --yes`. Do NOT re-run the write - repeating a `data validation save` used to be what produced "Validation already exists for this schema field".
 - `interactive_input_required`: the command needs a value that was not supplied and cannot prompt without a TTY. Re-run with the explicit flag named by the command documentation; common cases are `new web --app-domain ... --client-id ...` and `mfa totp enable --code ...`.

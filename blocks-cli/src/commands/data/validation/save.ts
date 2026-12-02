@@ -32,12 +32,37 @@ const VALIDATION_TYPES = [
   "lessthan",
   "greaterthanorequal",
   "lessthanorequal",
-  "range"
+  "range",
+  // Appended in Genesis ("never renumber"): cross-schema lookups and list checks.
+  "reference",
+  "in",
+  "notin",
+  "minitems",
+  "maxitems",
+  "uniqueitems",
+  "notexistsin"
 ] as const;
 
 const NOT_EMPTY = 0;
 const LENGTH_RANGE = 4;
 const RANGE = 11;
+const UNIQUE_ITEMS = 17;
+
+/** Value = the target schema name; SecondaryValue = the target field (the server defaults it to ItemId). */
+const LOOKUP_TYPES = new Set([12, 18]);
+/** Value = a list, sent as a JSON array of strings (numeric members need --body). */
+const LIST_VALUE_TYPES = new Set([13, 14]);
+/** Value = an item count, sent as a non-negative integer. */
+const ITEM_COUNT_TYPES = new Set([15, 16]);
+
+/**
+ * `ValidationRule.EvaluationVersion` in Genesis: 0 legacy, 1 list items checked one by
+ * one, 2 deleted reference targets don't count, 3 "not empty" also fails a property an
+ * insert leaves out. The console saves new rules at 3, so flag-built rules default to it;
+ * rules supplied through --body/--file are sent exactly as given.
+ */
+const EVALUATION_VERSIONS = [0, 1, 2, 3];
+const DEFAULT_EVALUATION_VERSION = 3;
 
 /**
  * Types whose value the server reads through `Convert.ToInt32`/numeric comparison
@@ -74,12 +99,66 @@ function coerceValue(raw: string, type: number): string | number {
 }
 
 /**
+ * Reads --evaluation-version. Returns undefined when the flag is absent, so the caller
+ * can tell "not given" (default 3 on a flag-built rule) from an explicit value.
+ */
+function parseEvaluationVersion(flags: Record<string, string | boolean>): number | undefined {
+  if (!("evaluation-version" in flags)) return undefined;
+  const raw = stringFlag(flags, "evaluation-version").trim();
+  if (/^\d$/.test(raw) && EVALUATION_VERSIONS.includes(Number(raw))) return Number(raw);
+  throw new CliActionableError(
+    `'${raw || String(flags["evaluation-version"])}' is not an evaluation version.`,
+    "invalid_evaluation_version",
+    `--evaluation-version accepts ${EVALUATION_VERSIONS.join(", ")} (default ${DEFAULT_EVALUATION_VERSION} for a rule built from flags).`
+  );
+}
+
+function missingValueHint(type: number): string {
+  if (LOOKUP_TYPES.has(type)) return "Pass the target schema name as --value, and optionally the target field as --secondary-value (default ItemId).";
+  if (LIST_VALUE_TYPES.has(type)) return "Pass the allowed items as a comma-separated --value, e.g. --value \"Gold, Silver\".";
+  if (ITEM_COUNT_TYPES.has(type)) return "Pass the item count as --value, an integer of 0 or more.";
+  return "Pass --value <pattern|number|bound>; only --type notempty and uniqueitems take no value.";
+}
+
+/** Builds the `value` the server expects for each type from the raw --value text. */
+function ruleValue(raw: string, type: number): unknown {
+  if (LIST_VALUE_TYPES.has(type)) {
+    const items = raw.split(",").map((item) => item.trim()).filter(Boolean);
+    if (!items.length) {
+      throw new CliActionableError(
+        `--type ${VALIDATION_TYPES[type]} needs at least one item in --value.`,
+        "missing_validation_value",
+        missingValueHint(type)
+      );
+    }
+    return items;
+  }
+
+  if (ITEM_COUNT_TYPES.has(type)) {
+    const trimmed = raw.trim();
+    if (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(Number(trimmed))) {
+      throw new CliActionableError(
+        `--type ${VALIDATION_TYPES[type]} needs a whole number of items, not '${raw}'.`,
+        "invalid_validation_value",
+        missingValueHint(type)
+      );
+    }
+    return Number(trimmed);
+  }
+
+  return coerceValue(raw, type);
+}
+
+/**
  * Builds the single validation rule the scalar flags describe, so the common case --
  * one rule on one field -- never needs hand-written JSON. `validations` is the only
  * field of this payload with no scalar equivalent, which made `--body` mandatory here
  * and nowhere else, and inline JSON is exactly what Windows PowerShell mangles.
  */
-function ruleFromFlags(flags: Record<string, string | boolean>): Record<string, unknown> | undefined {
+function ruleFromFlags(
+  flags: Record<string, string | boolean>,
+  evaluationVersion: number | undefined
+): Record<string, unknown> | undefined {
   const rawType = stringFlag(flags, "type");
   if (!rawType) return undefined;
 
@@ -87,11 +166,19 @@ function ruleFromFlags(flags: Record<string, string | boolean>): Record<string, 
   const value = stringFlag(flags, "value");
   const secondaryValue = stringFlag(flags, "secondary-value");
 
-  if (type !== NOT_EMPTY && !value) {
+  if (type === UNIQUE_ITEMS && value) {
+    throw new CliActionableError(
+      "--type uniqueitems takes no --value: it checks that no item appears twice.",
+      "unexpected_validation_value",
+      "Drop --value."
+    );
+  }
+
+  if (type !== NOT_EMPTY && type !== UNIQUE_ITEMS && !value) {
     throw new CliActionableError(
       `--type ${VALIDATION_TYPES[type]} needs a --value to compare against.`,
       "missing_validation_value",
-      "Pass --value <pattern|number|bound>; only --type notempty takes no value."
+      missingValueHint(type)
     );
   }
 
@@ -105,10 +192,11 @@ function ruleFromFlags(flags: Record<string, string | boolean>): Record<string, 
 
   return compact({
     errorMessage: stringFlag(flags, "error-message") || undefined,
+    evaluationVersion: evaluationVersion ?? DEFAULT_EVALUATION_VERSION,
     isActive: optionalBooleanFlag(flags, "is-active") ?? true,
     secondaryValue: secondaryValue ? coerceValue(secondaryValue, type) : undefined,
     type,
-    value: value ? coerceValue(value, type) : undefined
+    value: value ? ruleValue(value, type) : undefined
   });
 }
 
@@ -145,8 +233,9 @@ async function findExistingValidation(
 /**
  * Create or replace the validation rules on one schema field.
  *
- * One rule: `--type regex --value '^[0-9]+$' --error-message 'Digits only'`.
- * Several: a `validations` array via `--body`/`--file`.
+ * One rule: `--type regex --value '^[0-9]+$' --error-message 'Digits only'`, sent at
+ * `evaluationVersion` 3 unless `--evaluation-version` says otherwise.
+ * Several: a `validations` array via `--body`/`--file`, sent unchanged.
  *
  * `--item-id` is optional and rarely needed -- without it the command looks the field
  * up and updates the record already there. The endpoint replaces the whole rule list,
@@ -157,7 +246,8 @@ export async function dataValidationSave(argv: string[]): Promise<void> {
   const { flags } = parseCommand(argv);
   const dryRun = booleanFlag(flags, "dry-run");
   const payload = await jsonBodyFlag(flags);
-  const scalarRule = ruleFromFlags(flags);
+  const evaluationVersion = parseEvaluationVersion(flags);
+  const scalarRule = ruleFromFlags(flags, evaluationVersion);
 
   const body: Record<string, unknown> = {
     ...payload,
@@ -168,8 +258,9 @@ export async function dataValidationSave(argv: string[]): Promise<void> {
     })
   };
 
+  const payloadHasRules = Array.isArray(payload.validations) && payload.validations.length > 0;
   if (scalarRule) {
-    if (Array.isArray(payload.validations) && payload.validations.length > 0) {
+    if (payloadHasRules) {
       throw new CliActionableError(
         "--type describes one validation rule, but --body/--file already carries a 'validations' array.",
         "validation_rules_conflict",
@@ -177,6 +268,13 @@ export async function dataValidationSave(argv: string[]): Promise<void> {
       );
     }
     body.validations = [scalarRule];
+  } else if (evaluationVersion !== undefined && payloadHasRules) {
+    // Rules from --body/--file are sent exactly as given, so the flag has nothing to set.
+    throw new CliActionableError(
+      "--evaluation-version applies to the rule built from --type, but --body/--file already carries a 'validations' array.",
+      "validation_rules_conflict",
+      "Set \"evaluationVersion\" on each rule in the array instead, or build the rule from --type."
+    );
   }
 
   if (!body.schemaId) {
