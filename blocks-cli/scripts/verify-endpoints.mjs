@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Endpoint sweep: every route+verb the CLI sends, checked against the actual
-// ASP.NET controllers in the sibling service repos (blocks-iam, blocks-os,
-// blocks-data, blocks-localization, blocks-logic, blocks-release).
+// ASP.NET controllers in the sibling service repos: blocks-os-net-react (the
+// os, data, logic, localization and monitor areas), blocks-iam and
+// blocks-release. blocks-os, blocks-data, blocks-logic, blocks-monitor and
+// blocks-localization are retired (merged into blocks-os-net-react) and are
+// never read, even when a checkout of one is still lying around.
 //
 // Motivation: the 0.4.x releases fixed two whole classes of bug this check
 // would have caught mechanically -- every `release` command 404ing on a stale
@@ -17,20 +20,32 @@
 // (../../blocks-iam etc.). A missing repo is reported and skipped, so this
 // stays runnable from a CLI-only checkout; it only FAILS on a real mismatch
 // against a repo that is present. Run: npm run verify:endpoints
-import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const cliRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const servicesRoot = join(cliRoot, "..", "..");
+const NET_REACT = "blocks-os-net-react";
+const AREA_CONTROLLERS = "server/src/Hosts/Api/Controllers";
 
-const SERVICES = {
-  data: "blocks-data",
-  iam: "blocks-iam",
-  localization: "blocks-localization",
-  logic: "blocks-logic",
-  os: "blocks-os",
-  release: "blocks-release"
+/**
+ * blocks-os-net-react serves each area from its own controller folder. Its AreaRouteConvention
+ * puts every controller there under `<area>/`, so a route is only ever served by the area whose
+ * folder declares it (Os/MailController and Logic/MailController are different routes).
+ */
+function area(folder) {
+  return { repo: NET_REACT, controllersDir: `${AREA_CONTROLLERS}/${folder}`, areaRouting: true };
+}
+
+// Gateway service segment -> the repo and folder whose controllers serve it.
+export const SERVICES = {
+  data: area("Data"),
+  iam: { repo: "blocks-iam", controllersDir: "server" },
+  localization: area("Localization"),
+  logic: area("Logic"),
+  // No CLI command calls /monitor/v4 yet; mapped so the first one is checked.
+  monitor: area("Monitor"),
+  os: area("Os"),
+  release: { repo: "blocks-release", controllersDir: "server" }
 };
 
 // Constants the CLI builds paths from; kept in sync with the source of each.
@@ -41,13 +56,17 @@ const PATH_CONSTANTS = {
   "${RELEASE_API}": "/release/v4"
 };
 
+// Server-side folders that never hold live controllers: test projects and the history of the merge.
+const NOT_SERVED_DIRS = ["tests", "Tests", "import"];
+
 // ---------------------------------------------------------------- CLI side --
-function* walk(dir, filter) {
+function* walk(dir, filter, skipDirs = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (["obj", "bin", "node_modules", "dist"].includes(entry.name)) continue;
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) yield* walk(path, filter);
-    else if (filter(path)) yield path;
+    if (entry.isDirectory()) {
+      if (!skipDirs.includes(entry.name)) yield* walk(path, filter, skipDirs);
+    } else if (filter(path)) yield path;
   }
 }
 
@@ -87,7 +106,7 @@ function verbOf(options) {
   return /\bbody\s*[:,}]/.test(options) ? "POST" : "GET";
 }
 
-function collectCliCalls() {
+export function collectCliCalls(cliRoot) {
   const calls = new Map(); // "VERB path" -> [files]
   for (const file of walk(join(cliRoot, "src"), (p) => p.endsWith(".ts"))) {
     const source = readFileSync(file, "utf8");
@@ -114,11 +133,28 @@ function collectCliCalls() {
 }
 
 // ------------------------------------------------------------- server side --
-function collectServerRoutes(repoDir) {
+/**
+ * The action path an absolute template (`~/x` or `/x`) is served at inside an area, or null when
+ * the area does not serve it: AreaRouteConvention rewrites only `~/api/Y` (to `~/api/<area>/Y`)
+ * and leaves every other absolute template, such as `~/logic/SesEvents/Receive`, outside the area.
+ */
+function areaAbsolutePath(template) {
+  const rooted = template.startsWith("~") ? template.slice(1) : template;
+  return rooted.toLowerCase().startsWith("/api/") ? rooted.slice("/api/".length) : null;
+}
+
+/**
+ * Route+verb pairs declared by the controllers under `<repoDir>/<controllersDir>`, or null when
+ * that folder is not checked out. With `areaRouting`, absolute action templates follow
+ * blocks-os-net-react's AreaRouteConvention (see areaAbsolutePath); without it they are joined to
+ * the controller route like any other template, as for blocks-iam and blocks-release.
+ */
+export function collectServerRoutes(repoDir, controllersDir = "server", areaRouting = false) {
   const routes = []; // { verb, segments: ["Mail","Save"] }
-  const controllersRoot = join(repoDir, "server");
+  const controllersRoot = join(repoDir, controllersDir);
   if (!existsSync(controllersRoot)) return null;
-  for (const file of walk(controllersRoot, (p) => p.endsWith(".cs") && p.replaceAll("\\", "/").includes("/Controllers/"))) {
+  const isController = (p) => p.endsWith(".cs") && relative(repoDir, p).replaceAll("\\", "/").includes("/Controllers/");
+  for (const file of walk(controllersRoot, isController, NOT_SERVED_DIRS)) {
     const source = readFileSync(file, "utf8");
     // Handles primary constructors ("class XController(IFoo foo) : ControllerBase") too.
     const cls = source.match(/class\s+(\w+?)(?:Controller)?\s*[(:]/);
@@ -135,14 +171,17 @@ function collectServerRoutes(repoDir) {
       if (!method) continue;
       const [, verb, template] = attr;
       let path = base.replace("[action]", method[1]);
-      if (template) path = `${path}/${template}`;
+      if (areaRouting && template && /^~?\//.test(template)) {
+        path = areaAbsolutePath(template);
+        if (path === null) continue;
+      } else if (template) path = `${path}/${template}`;
       routes.push({ verb: verb.toUpperCase(), segments: path.split("/").filter(Boolean) });
     }
   }
   return routes;
 }
 
-function matches(route, verb, segments) {
+export function matches(route, verb, segments) {
   if (verb !== "ANY" && route.verb !== verb) return false;
   if (route.segments.length !== segments.length) return false;
   return segments.every((segment, i) => {
@@ -153,32 +192,58 @@ function matches(route, verb, segments) {
 }
 
 // -------------------------------------------------------------------- main --
-const serverRoutes = {};
-const missingRepos = [];
-for (const [service, repo] of Object.entries(SERVICES)) {
-  const routes = collectServerRoutes(join(servicesRoot, repo));
-  if (routes === null) missingRepos.push(repo);
-  else serverRoutes[service] = routes;
+/**
+ * Checks every CLI call under `<cliRoot>/src` against the service repos under `servicesRoot`.
+ * Returns the lines to print and the exit code; reads files only.
+ */
+export function verifyEndpoints(cliRoot, servicesRoot) {
+  const serverRoutes = {};
+  const missingRepos = new Set(); // one entry per repo, however many of its areas are missing
+  for (const [service, { repo, controllersDir, areaRouting }] of Object.entries(SERVICES)) {
+    const routes = collectServerRoutes(join(servicesRoot, repo), controllersDir, areaRouting);
+    if (routes === null) missingRepos.add(repo);
+    else serverRoutes[service] = routes;
+  }
+
+  const failures = [];
+  let checked = 0;
+  let skipped = 0;
+  for (const [key, files] of [...collectCliCalls(cliRoot)].sort()) {
+    const [verb, path] = key.split(" ");
+    const [, service, version, ...rest] = path.split("/");
+    if (version !== "v4") continue;
+    const routes = Object.hasOwn(serverRoutes, service) ? serverRoutes[service] : undefined;
+    if (!routes) { skipped += 1; continue; }
+    checked += 1;
+    if (!routes.some((route) => matches(route, verb, rest))) {
+      failures.push(`${verb} ${path}\n    called from: ${[...new Set(files)].join(", ")}`);
+    }
+  }
+
+  const stdout = [];
+  const stderr = [];
+  if (missingRepos.size > 0) stdout.push(`skipped repos (not checked out): ${[...missingRepos].join(", ")}${skipped ? ` -- ${skipped} calls unverified` : ""}`);
+  if (failures.length > 0) {
+    stderr.push(`MISMATCH: ${failures.length} CLI call(s) have no matching controller route+verb:\n  ${failures.join("\n  ")}`);
+    return { stdout, stderr, exitCode: 1 };
+  }
+  stdout.push(`ok: ${checked} CLI route+verb pairs match a controller route in the checked-out service repos`);
+  return { stdout, stderr, exitCode: 0 };
 }
 
-const failures = [];
-let checked = 0;
-let skipped = 0;
-for (const [key, files] of [...collectCliCalls()].sort()) {
-  const [verb, path] = key.split(" ");
-  const [, service, version, ...rest] = path.split("/");
-  if (version !== "v4") continue;
-  const routes = serverRoutes[service];
-  if (!routes) { skipped += 1; continue; }
-  checked += 1;
-  if (!routes.some((route) => matches(route, verb, rest))) {
-    failures.push(`${verb} ${path}\n    called from: ${[...new Set(files)].join(", ")}`);
+function isMain() {
+  try {
+    return process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false; // argv[1] is not a file (some runners and loaders): imported, not run
   }
 }
 
-if (missingRepos.length > 0) console.log(`skipped repos (not checked out): ${missingRepos.join(", ")}${skipped ? ` -- ${skipped} calls unverified` : ""}`);
-if (failures.length > 0) {
-  console.error(`MISMATCH: ${failures.length} CLI call(s) have no matching controller route+verb:\n  ${failures.join("\n  ")}`);
-  process.exit(1);
+if (isMain()) {
+  const cliRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const result = verifyEndpoints(cliRoot, join(cliRoot, "..", ".."));
+  for (const line of result.stdout) console.log(line);
+  for (const line of result.stderr) console.error(line);
+  // exitCode rather than exit(): a piped stdout is flushed before the process ends.
+  process.exitCode = result.exitCode;
 }
-console.log(`ok: ${checked} CLI route+verb pairs match a controller route in the checked-out service repos`);

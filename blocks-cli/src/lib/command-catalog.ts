@@ -859,7 +859,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "data files upload",
     "family": "data",
     "summary": "Cloud: create file/version metadata, PUT bytes to the returned URL, then complete the upload when required.",
-    "details": "Declares size, content type and a SHA-256 checksum so blocks-data can refuse an oversized file and verify it. When the storage configuration requires completion for the access modifier, the bytes land in quarantine and the command calls complete-upload; a rejected upload fails with its reason. Local: one multipart request. The file appears in the object tree without registration.",
+    "details": "Declares size, content type and a SHA-256 checksum so Blocks OS (Data area) can refuse an oversized file and verify it. When the storage configuration requires completion for the access modifier, the bytes land in quarantine and the command calls complete-upload; a rejected upload fails with its reason. Local: one multipart request. The file appears in the object tree without registration.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -1278,8 +1278,8 @@ export const commandCatalog: readonly CommandEntry[] = [
   {
     "name": "domain configure",
     "family": "domain",
-    "summary": "Set the project's cookie/custom domain via blocks-os Domain/Configure.",
-    "details": "Requires --cookie-domain (non-empty). POSTs { cookieDomain } to /os/v4/Domain/Configure and reports { configured, cookieDomain } because the API does not echo the value. Empty domain fails client-side with domain_missing_required_fields (\"domain name is missing\"), matching the server. No get/remove exists on blocks-os yet. Mutating.",
+    "summary": "Set the project's cookie/custom domain via Domain/Configure in Blocks OS (Os area).",
+    "details": "Requires --cookie-domain (non-empty). POSTs { cookieDomain } to /os/v4/Domain/Configure and reports { configured, cookieDomain } because the API does not echo the value. Empty domain fails client-side with domain_missing_required_fields (\"domain name is missing\"), matching the server. No get/remove exists on Blocks OS (Os area) yet. Mutating.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -2795,7 +2795,7 @@ export const commandCatalog: readonly CommandEntry[] = [
   {
     "name": "logic proxy list",
     "family": "logic",
-    "summary": "List Proxies from blocks-logic /logic/v4/Proxies.",
+    "summary": "List Proxies from Blocks OS (Logic area) /logic/v4/Proxies.",
     "details": "GETs /logic/v4/Proxies with Search, optional IsActive (--active/--inactive), Page (0-based, default 0), PageSize (1-200, default 20). Returns the API response verbatim (items + totalCount). Read-only.",
     "scope": "project",
     "mutating": false,
@@ -2890,7 +2890,7 @@ export const commandCatalog: readonly CommandEntry[] = [
   {
     "name": "logic scheduler create",
     "family": "logic",
-    "summary": "Create a cron-triggered webhook schedule in blocks-logic.",
+    "summary": "Create a cron-triggered webhook schedule in Blocks OS (Logic area).",
     "details": "Requires --name, --cron (5-field), --url (absolute), or supply the full body via --file. Optional --method (default POST), repeatable --header key=value, --payload, --signing-secret (sent, never echoed), --description, --start-date, --end-date. POSTs Scheduler/CreateSchedule. Reports {itemId,name,cronExpression,isActive:true}. Mutating unless --dry-run.",
     "scope": "project",
     "mutating": true,
@@ -3554,7 +3554,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "notifier notify",
     "family": "notifier",
     "summary": "Push a notification to specific users/roles, or everyone matching a subscription filter.",
-    "details": "Target with at least one of --user-ids/--roles/--organization-ids/--subscription-filters, and pass the content as --denormalized-payload; both are checked before sending. --configuration-name is the `name` of one of the project's notification configurations (`blocks notification list`); when omitted and the project has exactly one, that one is used (the dry-run says so), otherwise the command asks for it. connectionId/responseKey/responseValue, which the service requires but a server-side send has no use for, default to server/notification/notification. Needs blocks-logic::notifier::send on your role (401 otherwise: permission_required). blocks-logic resolves configurations in the root project for the CLI's project session, so a project's own configuration fails with notify_impersonation_unsupported until that is fixed server-side; send from the app with the SDK meanwhile. Errors: notify_target_required, notify_payload_required, notification_configuration_required, notification_configuration_not_found, notify_impersonation_unsupported, permission_required.",
+    "details": "Target with at least one of --user-ids/--roles/--organization-ids/--subscription-filters, and pass the content as --denormalized-payload; both are checked before sending. --configuration-name is the `name` of one of the project's notification configurations (`blocks notification list`); when omitted and the project has exactly one, that one is used (the dry-run says so), otherwise the command asks for it. connectionId/responseKey/responseValue, which the service requires but a server-side send has no use for, default to server/notification/notification. Needs blocks-logic::notifier::send on your role (401 otherwise: permission_required). Blocks OS (Logic area) resolves configurations in the root project for the CLI's project session, so a project's own configuration fails with notify_impersonation_unsupported until that is fixed server-side; send from the app with the SDK meanwhile. Errors: notify_target_required, notify_payload_required, notification_configuration_required, notification_configuration_not_found, notify_impersonation_unsupported, permission_required.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -4108,7 +4108,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "storage",
     "summary": "Read one storage backend configuration by name.",
     "positional": "<name>",
-    "details": "Each secret shows only a status (connectionStringStatus, secretKeyStatus, accessKeyStatus, passwordStatus, sftpSecretKeyStatus: none|active|locked|archived|missing|unavailable); blocks-os never returns a secret value. A missing or archived secret needs the configuration deleted and created again.",
+    "details": "Each secret shows only a status (connectionStringStatus, secretKeyStatus, accessKeyStatus, passwordStatus, sftpSecretKeyStatus: none|active|locked|archived|missing|unavailable); Blocks OS (Os area) never returns a secret value. A missing or archived secret needs the configuration deleted and created again.",
     "scope": "project",
     "mutating": false,
     "flags": [
@@ -4119,7 +4119,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "storage config list",
     "family": "storage",
     "summary": "List storage backend configurations.",
-    "details": "Each secret shows only a status (connectionStringStatus, secretKeyStatus, accessKeyStatus, passwordStatus, sftpSecretKeyStatus: none|active|locked|archived|missing|unavailable); blocks-os never returns a secret value. A missing or archived secret needs the configuration deleted and created again.",
+    "details": "Each secret shows only a status (connectionStringStatus, secretKeyStatus, accessKeyStatus, passwordStatus, sftpSecretKeyStatus: none|active|locked|archived|missing|unavailable); Blocks OS (Os area) never returns a secret value. A missing or archived secret needs the configuration deleted and created again.",
     "scope": "project",
     "mutating": false,
     "flags": []
@@ -4128,7 +4128,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "storage config save",
     "family": "storage",
     "summary": "Upsert: omit --item-id to create; pass --update to update.",
-    "details": "Credentials are sent on create only (blocks-os keeps them in SecretStore; a create whose --name is taken is refused). Once a configuration exists (by --item-id with --update) only the upload settings change: --upload-url-expiry-seconds, --download-url-expiry-seconds, --max-file-size-bytes (max 50 MB) and --upload-completion-required-for. Those four are carried from the stored record, since the server resets any left out. Provider and credential flags are refused on an existing configuration because the server would drop them.",
+    "details": "Credentials are sent on create only (the Blocks OS Os area keeps them in SecretStore; a create whose --name is taken is refused). Once a configuration exists (by --item-id with --update) only the upload settings change: --upload-url-expiry-seconds, --download-url-expiry-seconds, --max-file-size-bytes (max 50 MB) and --upload-completion-required-for. Those four are carried from the stored record, since the server resets any left out. Provider and credential flags are refused on an existing configuration because the server would drop them.",
     "scope": "project",
     "mutating": true,
     "flags": [

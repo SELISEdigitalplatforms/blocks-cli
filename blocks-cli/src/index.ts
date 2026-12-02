@@ -1086,7 +1086,7 @@ Storage (/os/v4/Storage/* — project-scoped: requires a selected project, imper
   blocks storage config list [--json]
   blocks storage config get <name> [--json]
     Each secret shows only a status (<field>Status: none|active|locked|archived|missing|
-    unavailable); blocks-os never returns a secret value.
+    unavailable); Blocks OS (Os area) never returns a secret value.
   blocks storage config save [--item-id <id>] [--name <n>] [--strategy] [--connection-string]
                               [--secret-key] [--access-key] [--region-endpoint] [--host] [--port]
                               [--username] [--password] [--remote-base-path] [--update]
@@ -1101,7 +1101,7 @@ Storage (/os/v4/Storage/* — project-scoped: requires a selected project, imper
 Domain (/os/v4/Domain/* — project-scoped: requires a selected project, impersonated project token only):
   blocks domain configure --cookie-domain <hostname> [--dry-run] [--yes] [--json]
     Set the tenant cookie/custom domain via Domain/Configure. There is no CLI
-    read-back or remove today (blocks-os exposes configure only). Mutating.
+    read-back or remove today (the Blocks OS Os area exposes configure only). Mutating.
 
 Certificate (/os/v4/Certificate/* — project-scoped: requires a selected project, impersonated project token only):
   blocks certificate upload --file <path.pem> [--third-party] [--provider-ref <id>] [--dry-run] [--yes] [--json]
@@ -1629,7 +1629,7 @@ GitHub account:
     Whether this Blocks account has a GitHub connection, and the GitHub login
     when connected. Read-only; never opens a browser.
 
-Logic (blocks-logic):
+Logic (the Blocks OS Logic area):
   blocks logic proxy list [--search <s>] [--active|--inactive] [--page <n>]
                           [--page-size <n>] [--json]
     List Proxies from /logic/v4/Proxies (verbatim). --page is 0-based.
