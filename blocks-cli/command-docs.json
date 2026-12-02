@@ -411,7 +411,7 @@
   },
   "data validate": {
     "summary": "Validate local blocks/data/schemas/*.json and blocks/data/rules.json before pushing.",
-    "details": "Local-only."
+    "details": "Local-only; makes no network request. Besides the schema files and security entries, checks each policy's ruleGroup (rules and nestedGroups): every operator is a PolicyOperator name or 0-16, EXISTS_IN/NOT_EXISTS_IN rules carry reference.schemaName (and a non-empty reference.fieldName when set), and a deny policy (isAllowPolicy false) uses no lookup rule. Target schema and field fit stay server-side checks."
   },
   "data schema list": {
     "summary": "List project schemas via /data/v4/schemas using an impersonated project token.",
@@ -431,7 +431,7 @@
   },
   "data rules deploy": {
     "summary": "Apply schema security and data-access policies.",
-    "details": "Mutating; supports dry-run and confirmation. Resolves each policy's destination schema id and any existing policy id by name -- never reuses a source-project id. Security entries take a schemaName (resolved the same way, so one data sync can create and lock down a schema) or a raw schemaId; they are checked (operation 0-3, policyType, accessLevel, fieldNames) before anything is sent, including on --dry-run, and a missing target schema fails the deploy before any write."
+    "details": "Mutating; supports dry-run and confirmation. Resolves each policy's destination schema id and any existing policy id by name -- never reuses a source-project id. Security entries take a schemaName (resolved the same way, so one data sync can create and lock down a schema) or a raw schemaId; they are checked (operation 0-3, policyType, accessLevel, fieldNames) before anything is sent, including on --dry-run, as are the policies' lookup rules (the same checks as 'data validate'), and a missing target schema fails the deploy before any write."
   },
   "data reload": {
     "summary": "Reload Data schema configuration so staged schema/rule changes become live.",
@@ -526,7 +526,7 @@
   },
   "data validation save": {
     "summary": "Create or replace the field-level validation rules on a schema field.",
-    "details": "One rule from scalar flags: --type regex --value \"^[0-9]+$\" --error-message \"Digits only\". Several rules: a \"validations\" array via --body/--file. --type accepts a name (notempty, regex, minlength, maxlength, lengthrange, equal, notequal, greaterthan, lessthan, greaterthanorequal, lessthanorequal, range) or its number. --item-id is optional: without it the command finds the field's existing rule record and updates it. The endpoint replaces the whole rule list, so the rules passed are the rules the field ends up with; --dry-run reports how many it would replace."
+    "details": "One rule from scalar flags: --type regex --value \"^[0-9]+$\" --error-message \"Digits only\". Several rules: a \"validations\" array via --body/--file. --type accepts a name (notempty, regex, minlength, maxlength, lengthrange, equal, notequal, greaterthan, lessthan, greaterthanorequal, lessthanorequal, range, reference, in, notin, minitems, maxitems, uniqueitems, notexistsin) or its number 0-18. Values: notempty and uniqueitems take no --value; reference and notexistsin take the target schema name as --value and optionally the target field as --secondary-value (default ItemId); in and notin take a comma-separated --value, sent as a list of strings (numeric items need --body); minitems and maxitems take a whole number of 0 or more; lengthrange and range need both bounds. --evaluation-version 0|1|2|3 sets how the rule is evaluated (0 legacy, 1 list items one by one, 2 deleted reference targets don't count, 3 notempty also fails a property an insert leaves out); a rule built from flags defaults to 3, like the console. Rules in a --body/--file \"validations\" array are sent exactly as given, without an added evaluationVersion. --item-id is optional: without it the command finds the field's existing rule record and updates it. The endpoint replaces the whole rule list, so the rules passed are the rules the field ends up with; --dry-run reports how many it would replace."
   },
   "data validation delete": {
     "summary": "Delete a validation rule.",

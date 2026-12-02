@@ -7,6 +7,20 @@ another release takes it first), because `iam users create` gains flags.
 
 ### Added
 
+- **The seven newer validation types in `data validation save --type`:** `reference` (12),
+  `in` (13), `notin` (14), `minitems` (15), `maxitems` (16), `uniqueitems` (17) and
+  `notexistsin` (18), by name or number, in Genesis' `ValidationType` order. `reference` and
+  `notexistsin` take the target schema as `--value` and optionally the target field as
+  `--secondary-value` (default ItemId); `in`/`notin` send a comma-separated `--value` as a
+  list of strings; `minitems`/`maxitems` take a whole number of 0 or more; `uniqueitems`
+  takes no value. New errors: `invalid_validation_value`, `unexpected_validation_value`.
+- **`--evaluation-version 0|1|2|3` on `data validation save`.** Errors as
+  `invalid_evaluation_version` otherwise.
+- **`data validate` and `data rules deploy` check cross-schema access rules offline:** an
+  unknown operator, an `EXISTS_IN`/`NOT_EXISTS_IN` rule without `reference.schemaName` (or
+  with an empty `reference.fieldName`), and a lookup rule in a deny policy are listed before
+  anything is written. `reference`, its `filter`, `when` and `targetFilter` still round-trip
+  verbatim.
 - **`iam users create --no-send-mail` and `--no-notify-user`.** `notifyUser:
   false` alone never stopped the activation mail: IAM reads `sendMail` for a
   brand-new account and `notifyUser` only when an existing account is added to
@@ -15,6 +29,11 @@ another release takes it first), because `iam users create` gains flags.
 
 ### Changed
 
+- **A rule built from `data validation save` flags is sent with `evaluationVersion: 3`,**
+  as the console saves new rules: `notempty` then also refuses an insert that leaves the
+  field out (once the environment runs a Genesis with that behaviour). Pass
+  `--evaluation-version 0` for the legacy behaviour. Rules in a `--body`/`--file`
+  `validations` array are still sent exactly as given.
 - **IAM user, MFA and session refusals come back as documented failure codes**
   instead of a raw `Blocks API 4xx ...` line (blocks-iam split user permissions,
   existing-member create, default-organization activate/deactivate, disabled
