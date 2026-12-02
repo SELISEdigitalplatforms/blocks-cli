@@ -3428,7 +3428,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "mfa",
     "summary": "Confirm TOTP enrollment.",
     "positional": "<code>",
-    "details": "Fails with totp_unavailable when IAM cannot read the TOTP secret store; retry later.",
+    "details": "May fail with totp_unavailable when IAM cannot read the TOTP secret store; retry later.",
     "scope": "project",
     "mutating": false,
     "flags": [

@@ -201,7 +201,7 @@
   "mfa totp verify-setup": {
     "summary": "Confirm TOTP enrollment.",
     "positional": "<code>",
-    "details": "Fails with totp_unavailable when IAM cannot read the TOTP secret store; retry later."
+    "details": "May fail with totp_unavailable when IAM cannot read the TOTP secret store; retry later."
   },
   "mfa totp enable": {
     "summary": "Composed enrollment: totp setup -> (scan the printed QR/secret, enter the code -- interactively prompted if --code is omitted) -> totp...",

@@ -32,7 +32,7 @@ that release).
 
 ### Fixed
 
-- **A temporary identity-provider refusal no longer forces `blocks login`.**
+- **A refresh refusal that says nothing about the token no longer forces `blocks login`.**
   A session refresh answered `organization_disabled` (403) or
   `temporarily_unavailable` (503) now fails with `organization_disabled` or
   `refresh_temporarily_unavailable` and keeps the stored refresh token; before,

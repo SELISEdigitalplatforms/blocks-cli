@@ -145,6 +145,18 @@ test("mapped errors print only redacted body content (C5)", async () => {
   assert.doesNotMatch(result.stderr, /hunter2-secret/);
 });
 
+test("an unmapped failure that echoes a secret prints it redacted (C5)", async () => {
+  const { result } = await runAgainst(
+    ["iam", "users", "create", "--email", "jane@example.com", "--password", "hunter2-secret", "--yes", "--json"],
+    () => reply(400, { isSuccess: false, request: { password: "hunter2-secret" } })
+  );
+
+  assert.equal(result.status, 1);
+  const error = JSON.parse(result.stderr);
+  assert.match(error.message, /"password":"\*\*\*"/);
+  assert.doesNotMatch(result.stderr, /hunter2-secret/);
+});
+
 test("mfa totp commands map totp_unavailable in either the errors map or the error field (H10)", async () => {
   const NEXT = "TOTP is temporarily unavailable (the secret store could not be read). Retry later.";
   const cases = [
