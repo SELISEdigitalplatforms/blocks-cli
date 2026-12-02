@@ -1801,7 +1801,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "iam users create",
     "family": "iam",
     "summary": "Create an IAM user.",
-    "details": "Requires --email or --user-name; omit --password to let the user set their own via activation mail.",
+    "details": "Requires --email or --user-name; omit --password to let the user set their own via activation mail. --no-send-mail: do not send the activation mail to a brand-new account (it can be sent later). --no-notify-user: do not notify an existing account that is added to the organization. The two flags send sendMail:false / notifyUser:false and win over the same keys in --body/--file; --dry-run shows them.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -1810,6 +1810,8 @@ export const commandCatalog: readonly CommandEntry[] = [
       "file",
       "first-name",
       "last-name",
+      "no-notify-user",
+      "no-send-mail",
       "organization-id",
       "password",
       "permissions",
@@ -2923,7 +2925,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "logic scheduler list",
     "family": "logic",
     "summary": "List logic schedules from Scheduler/GetSchedules.",
-    "details": "POSTs {Search, PageNumber (0-based), PageSize (default 10)} to GetSchedules and returns the response with signingSecret fields stripped. Read-only.",
+    "details": "POSTs {SearchKey (--search, or \"\" when omitted), PageNumber (0-based), PageSize (default 10)} to GetSchedules and returns the response with signingSecret fields stripped. Read-only.",
     "scope": "project",
     "mutating": false,
     "flags": [
@@ -3450,7 +3452,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "new",
     "summary": "Create a Vite React starter app that talks to Blocks exclusively through @seliseblocks/client (a single createBlocksClient() instance) using the...",
     "positional": "<name>",
-    "details": "Create a Vite React starter app that talks to Blocks exclusively through @seliseblocks/client (a single createBlocksClient() instance) using the SDK hosted IdP flow: blocksClient.auth.idp.redirectToProvider() on login click and blocksClient.auth.idp.callback() on /login/callback. Includes route guards, auto-refresh through auth.oidc.refreshToken(), live auth/iam/localization SDK examples, a Profile landing page, environment config, and safe .gitignore defaults. Uses the selected project (see 'use') unless --x-blocks-key overrides it. --app-domain and --client-id are resolved from the project when omitted: if the project has one domain it's used automatically, otherwise you're prompted to choose; the OIDC client is picked from a list of the project's existing clients, or you can create a minimal one (display name + redirect URI, active, registered as a Blocks OIDC identity provider) on the spot, or skip and register one later from the portal or 'auth oidc-clients save'. Non-interactive callers must provide --app-domain and --client-id or receive interactive_input_required. When a client id resolves, the command checks AuthController and may enable OIDC login. In non-interactive runs, pass --yes only after approving that possible tenant mutation; failure stops before scaffold files are written. --dry-run only reads: it prints the plan (target directory and whether it exists, the AuthController fields that would change, the OIDC client, the selection and blocks.json updates) and writes no files and changes nothing on the tenant. --client-id must be one of the project's OIDC clients, otherwise oidc_client_not_found. If --blocks-api-url is omitted, it is derived from the app domain: https://blocksapi.<registrable-domain> (for example, app domain https://dqrsf.slsblx.com uses https://blocksapi.slsblx.com). Pass a different Data/IAM/Localization/OS gateway URL explicitly only if your project uses a non-default one. --oidc-url defaults to https://iam.seliseblocks.com.",
+    "details": "Create a Vite React starter app that talks to Blocks exclusively through @seliseblocks/client (a single createBlocksClient() instance) using the SDK hosted IdP flow: blocksClient.auth.idp.redirectToProvider() on login click and blocksClient.auth.idp.callback() on /login/callback. Includes route guards (signed in only when IAM's auth/me answers 2xx with claims; any other answer or a network error means signed out, and a refused callback shows its error instead of navigating), auto-refresh through auth.oidc.refreshToken(), live auth/iam/localization SDK examples, a Profile landing page, environment config, and safe .gitignore defaults. Uses the selected project (see 'use') unless --x-blocks-key overrides it. --app-domain and --client-id are resolved from the project when omitted: if the project has one domain it's used automatically, otherwise you're prompted to choose; the OIDC client is picked from a list of the project's existing clients, or you can create a minimal one (display name + redirect URI, active, registered as a Blocks OIDC identity provider) on the spot, or skip and register one later from the portal or 'auth oidc-clients save'. Non-interactive callers must provide --app-domain and --client-id or receive interactive_input_required. When a client id resolves, the command checks AuthController and may enable OIDC login. In non-interactive runs, pass --yes only after approving that possible tenant mutation; failure stops before scaffold files are written. --dry-run only reads: it prints the plan (target directory and whether it exists, the AuthController fields that would change, the OIDC client, the selection and blocks.json updates) and writes no files and changes nothing on the tenant. --client-id must be one of the project's OIDC clients, otherwise oidc_client_not_found. If --blocks-api-url is omitted, it is derived from the app domain: https://blocksapi.<registrable-domain> (for example, app domain https://dqrsf.slsblx.com uses https://blocksapi.slsblx.com). Pass a different Data/IAM/Localization/OS gateway URL explicitly only if your project uses a non-default one. --oidc-url defaults to https://iam.seliseblocks.com.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -4159,7 +4161,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "use",
     "summary": "Pin the selected project tenant to this workspace's blocks.json and the resolved account, then immediately impersonate it.",
     "positional": "<project-tenant-id>",
-    "details": "Writes the nearest blocks.json at or above the working directory (created here if there is none; never in the home directory). A workspace's pin wins over the account selection, so sessions in other project directories keep their own project. If a different project was selected, stops that impersonation first to reclaim a fresh account refresh token before starting the new one.",
+    "details": "Writes the nearest blocks.json at or above the working directory (created here if there is none; never in the home directory). A workspace's pin wins over the account selection, so sessions in other project directories keep their own project. If a different project was selected, stops that impersonation first to reclaim a fresh account refresh token before starting the new one. If the new project cannot be started (unknown, root or unshared tenant), restarts the previous project's session, keeps it selected and fails with project_switch_failed; if that restart fails too, clears the selection and fails with project_not_selected, so later project-scoped commands stop instead of running with account tokens.",
     "scope": "local",
     "mutating": false,
     "flags": []

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+The version is set when this ships: the next unpublished minor (0.12.0 unless
+another release takes it first), because `iam users create` gains flags.
+
 ### Added
 
 - **The seven newer validation types in `data validation save --type`:** `reference` (12),
@@ -18,6 +21,11 @@
   with an empty `reference.fieldName`), and a lookup rule in a deny policy are listed before
   anything is written. `reference`, its `filter`, `when` and `targetFilter` still round-trip
   verbatim.
+- **`iam users create --no-send-mail` and `--no-notify-user`.** `notifyUser:
+  false` alone never stopped the activation mail: IAM reads `sendMail` for a
+  brand-new account and `notifyUser` only when an existing account is added to
+  the organization. The flags send `sendMail: false` / `notifyUser: false`, win
+  over the same keys in `--body`/`--file`, and show in `--dry-run`.
 
 ### Changed
 
@@ -26,6 +34,32 @@
   field out (once the environment runs a Genesis with that behaviour). Pass
   `--evaluation-version 0` for the legacy behaviour. Rules in a `--body`/`--file`
   `validations` array are still sent exactly as given.
+
+### Fixed
+
+- **`logic scheduler list` (and `update`/`delete`, which look schedules up the
+  same way) no longer fail with 400.** GetSchedules binds a non-nullable
+  `SearchKey`, and the CLI sent `Search` plus casing aliases. The body is now
+  `{SearchKey, PageNumber, PageSize}`, with `SearchKey: ""` when not searching.
+- **A failed `blocks use` no longer leaves the session in root-tenant account
+  mode.** The previous project's impersonation is stopped before the new one
+  starts; when the new one failed, nothing restarted it. Now the previous
+  project is restarted and stays selected (`project_switch_failed`); if that
+  fails too, the selection is cleared (`project_not_selected`) so later
+  project-scoped commands stop instead of running with account tokens. The
+  whole switch holds the auth transition lock.
+- **`blocks new web` apps no longer treat a 401 from `auth/me` as signed in.**
+  `userInfo()` never throws on a non-2xx answer, so the 401 body counted as
+  claims. The session check now asks `auth.isAuthenticated()` first and accepts
+  claims only with a string `sub` and no `error`; a network error means signed
+  out. A callback IAM refuses with `isSuccess: false`, or one that fails on the
+  network, is shown as an error; an older session check can no longer
+  overwrite a newer one; and the callback page waits for the session check before navigating.
+- **`blocks new web` apps keep `npm ci` working in the Release build.** A tree
+  that hoisted picomatch 2 (tailwind 3) against vite 8's `fdir` peer range
+  (`^3 || ^4`) made `npm ci` reject the lockfile. The scaffold now pins
+  `picomatch ^4.0.7` as a devDependency as a guard, so the lockfile always
+  satisfies that range.
 
 ## 0.11.0
 
