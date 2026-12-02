@@ -25,7 +25,7 @@ export async function dataRulesDeploy(argv: string[]): Promise<void> {
     if (dryRun && error.code === "ENOENT") return {};
     throw error;
   });
-  // The same checks as `data validate`, before anything is written.
+  // The rules.json checks of `data validate` (security entries and policy rules), before anything is written.
   const ruleErrors = [
     ...validateSecurityEntries(rules as Record<string, unknown>),
     ...validatePolicyRules(rules as Record<string, unknown>)

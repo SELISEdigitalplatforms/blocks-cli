@@ -13,7 +13,7 @@ const ENDPOINT = "/data/v4/data-validations";
 const BY_FIELD_ENDPOINT = "/data/v4/data-validations/by-schema-and-field";
 
 /**
- * ValidationType in the server's declaration order (DataGateway `ServiceEnums.cs`).
+ * ValidationType in the server's declaration order (Genesis `src/Genesis/Entities/Data/ServiceEnums.cs`).
  * The enum declares no explicit values and carries no `JsonStringEnumConverter`, so
  * the API binds it from these integers -- but nothing in the API publishes them, an
  * agent cannot guess them, and a wrong number stores a different rule than the one
@@ -63,6 +63,7 @@ const ITEM_COUNT_TYPES = new Set([15, 16]);
  */
 const EVALUATION_VERSIONS = [0, 1, 2, 3];
 const DEFAULT_EVALUATION_VERSION = 3;
+const INT32_MAX = 2_147_483_647;
 
 /**
  * Types whose value the server reads through `Convert.ToInt32`/numeric comparison
@@ -107,7 +108,7 @@ function parseEvaluationVersion(flags: Record<string, string | boolean>): number
   const raw = stringFlag(flags, "evaluation-version").trim();
   if (/^\d$/.test(raw) && EVALUATION_VERSIONS.includes(Number(raw))) return Number(raw);
   throw new CliActionableError(
-    `'${raw || String(flags["evaluation-version"])}' is not an evaluation version.`,
+    raw ? `'${raw}' is not an evaluation version.` : "--evaluation-version needs a value.",
     "invalid_evaluation_version",
     `--evaluation-version accepts ${EVALUATION_VERSIONS.join(", ")} (default ${DEFAULT_EVALUATION_VERSION} for a rule built from flags).`
   );
@@ -136,7 +137,8 @@ function ruleValue(raw: string, type: number): unknown {
 
   if (ITEM_COUNT_TYPES.has(type)) {
     const trimmed = raw.trim();
-    if (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(Number(trimmed))) {
+    // The server stores the count as a 32-bit int.
+    if (!/^\d+$/.test(trimmed) || Number(trimmed) > INT32_MAX) {
       throw new CliActionableError(
         `--type ${VALIDATION_TYPES[type]} needs a whole number of items, not '${raw}'.`,
         "invalid_validation_value",
@@ -163,10 +165,16 @@ function ruleFromFlags(
   if (!rawType) return undefined;
 
   const type = parseValidationType(rawType);
-  const value = stringFlag(flags, "value");
-  const secondaryValue = stringFlag(flags, "secondary-value");
+  // Schema and field names and item counts never carry surrounding spaces, so a blank
+  // --value counts as missing for them; other types keep the text as typed.
+  const trims = LOOKUP_TYPES.has(type) || ITEM_COUNT_TYPES.has(type);
+  const value = trims ? stringFlag(flags, "value").trim() : stringFlag(flags, "value");
+  const secondaryValue = LOOKUP_TYPES.has(type)
+    ? stringFlag(flags, "secondary-value").trim()
+    : stringFlag(flags, "secondary-value");
 
-  if (type === UNIQUE_ITEMS && value) {
+  // Checked on the raw flag, so a bare `--value` is refused rather than dropped.
+  if (type === UNIQUE_ITEMS && flags.value !== undefined) {
     throw new CliActionableError(
       "--type uniqueitems takes no --value: it checks that no item appears twice.",
       "unexpected_validation_value",

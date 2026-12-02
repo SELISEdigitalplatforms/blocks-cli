@@ -304,7 +304,8 @@ const isNonEmptyString = (value: unknown): value is string => typeof value === "
 /**
  * Shape-checks the cross-schema lookup rules in a policy's ruleGroup tree (rules, then
  * nestedGroups recursively), collecting problems into `errors`. Returns whether the tree
- * holds an EXISTS_IN/NOT_EXISTS_IN rule. Server-side checks (target and field fit, system
+ * holds an EXISTS_IN/NOT_EXISTS_IN rule. A rule without an operator is left alone: the
+ * server reads it as EQUAL. Server-side checks (target and field fit, system
  * schemas, WHERE limits) stay with the server; a reference's `filter` is not walked.
  */
 function checkPolicyRuleGroup(group: unknown, label: string, errors: string[]): boolean {

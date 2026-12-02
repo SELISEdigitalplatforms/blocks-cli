@@ -144,10 +144,15 @@ test("C4: value-taking new types without --value, or in/notin with no items, fai
   }
   assert.equal(failure("--type", "in", "--value", " , ").code, "missing_validation_value");
   assert.match(failure("--type", "reference").nextStep, /target schema name/);
+  // Blank names and counts are missing, and lookup names are sent trimmed.
+  assert.equal(failure("--type", "reference", "--value", "  ").code, "missing_validation_value");
+  assert.equal(failure("--type", "minitems", "--value", "  ").code, "missing_validation_value");
+  assert.deepEqual(sentRules("--type", "reference", "--value", " Department ", "--secondary-value", " Code ")[0],
+    { evaluationVersion: 3, isActive: true, secondaryValue: "Code", type: 12, value: "Department" });
 });
 
 test("C5: minitems / maxitems refuse a non-integer or negative count with invalid_validation_value", () => {
-  for (const value of ["-1", "1.5", "two", "1e3"]) {
+  for (const value of ["-1", "1.5", "two", "1e3", "2147483648"]) {
     assert.equal(failure("--type", "minitems", "--value", value).code, "invalid_validation_value", value);
     assert.equal(failure("--type", "maxitems", "--value", value).code, "invalid_validation_value", value);
   }
@@ -155,6 +160,8 @@ test("C5: minitems / maxitems refuse a non-integer or negative count with invali
 
 test("C6: --type uniqueitems with a --value fails with unexpected_validation_value", () => {
   assert.equal(failure("--type", "uniqueitems", "--value", "1").code, "unexpected_validation_value");
+  // A bare --value is refused too, not silently dropped.
+  assert.equal(failure("--type", "uniqueitems", "--value").code, "unexpected_validation_value");
 });
 
 test("C7: --evaluation-version other than 0-3 fails with invalid_evaluation_version", () => {
@@ -163,6 +170,9 @@ test("C7: --evaluation-version other than 0-3 fails with invalid_evaluation_vers
   }
   // Also without --type, so a mistyped version never passes silently.
   assert.equal(failure("--evaluation-version", "9").code, "invalid_evaluation_version");
+  const bare = failure("--type", "notempty", "--evaluation-version");
+  assert.equal(bare.code, "invalid_evaluation_version");
+  assert.match(bare.message, /needs a value/);
 });
 
 test("C10: types 0-11 send the same type, value and secondaryValue as before, plus evaluationVersion 3", () => {
