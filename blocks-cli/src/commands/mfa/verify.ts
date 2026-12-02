@@ -1,5 +1,6 @@
 import { booleanFlag, integerFlag, stringFlag } from "../../lib/args.js";
 import { blocksRequest } from "../../lib/api.js";
+import { withTotpUnavailable } from "../../lib/errors.js";
 import { writeOutput } from "../../lib/output.js";
 import { requestContext } from "../../lib/request-context.js";
 import { parseCommand, selectedProject } from "../../lib/workspace.js";
@@ -15,16 +16,18 @@ export async function mfaVerify(argv: string[]): Promise<void> {
   }
   const projectKey = await selectedProject(flags);
 
-  const result = await blocksRequest<unknown>("/iam/v4/mfa/verify", {
-    body: {
-      authType,
-      isFromTokenCall: booleanFlag(flags, "from-token-call") || undefined,
-      mfaId,
-      verificationCode
-    },
-    impersonatedProjectAuth: true,
-    ...requestContext(flags),
-    projectTenantId: projectKey
-  });
+  const result = await withTotpUnavailable(
+    blocksRequest<unknown>("/iam/v4/mfa/verify", {
+      body: {
+        authType,
+        isFromTokenCall: booleanFlag(flags, "from-token-call") || undefined,
+        mfaId,
+        verificationCode
+      },
+      impersonatedProjectAuth: true,
+      ...requestContext(flags),
+      projectTenantId: projectKey
+    })
+  );
   writeOutput(result, flags);
 }

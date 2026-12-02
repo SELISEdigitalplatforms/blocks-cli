@@ -465,6 +465,84 @@ test("account session refresh surfaces a clear next step when the identity provi
   }
 });
 
+// blocks-cli#63: which refresh refusals keep the stored refresh token. A fake IdP answers
+// /api/oidc/token; each case checks the code, that exactly one refresh was attempted, and
+// what the token store holds afterwards (H7-H9, C1, C2, C6).
+for (const scenario of [
+  { body: { error: "organization_disabled", error_description: "Your organization is disabled." }, code: "organization_disabled", kept: true, status: 403 },
+  { body: { error: "temporarily_unavailable", error_description: "Organization status could not be checked." }, code: "refresh_temporarily_unavailable", kept: true, status: 503 },
+  { body: { error: "invalid_grant" }, code: "refresh_token_rejected", kept: false, status: 400 },
+  { closedPort: true, code: "refresh_network_error", kept: true }
+]) {
+  for (const mode of ["account", "project"]) {
+    test(`${mode === "account" ? "an account" : "a project"} session refresh answered ${scenario.code} ${scenario.kept ? "keeps" : "drops"} the stored refresh token`, async () => {
+      await withAuthLifecycleEnv(async ({ configDir }) => {
+        let requests = 0;
+        const idp = createServer((request, response) => {
+          requests += 1;
+          response.statusCode = scenario.status;
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify(scenario.body));
+        });
+        await new Promise((resolveListen) => idp.listen(0, "127.0.0.1", resolveListen));
+        const oidcUrl = `http://127.0.0.1:${idp.address().port}`;
+        if (scenario.closedPort) await new Promise((resolveClose) => idp.close(resolveClose));
+
+        try {
+          // Not "default": that profile always resolves to the built-in hosts.
+          await writeConfigFile({ activeAccount: "alpha", accounts: { alpha: { ...testAccountProfile("root-tenant"), oidcUrl } } });
+          const expired = { accessToken: "old-access-token", accountTenant: "root-tenant", expiresAt: new Date(Date.now() - 60_000).toISOString(), refreshTokenExpiresAt: new Date(Date.now() + 86_400_000).toISOString(), tokenType: "Bearer" };
+          await writeTokenStore({
+            accounts: {
+              alpha: mode === "account"
+                ? { account: { ...expired, refreshToken: "account-refresh-token" } }
+                : { projects: { "project-tenant": { ...expired, refreshToken: "project-refresh-token" } } }
+            }
+          });
+
+          await assert.rejects(
+            () => mode === "account" ? getAccountSession("alpha") : getImpersonatedProjectSession("alpha", "project-tenant"),
+            (error) => {
+              assert.ok(error instanceof CliActionableError);
+              assert.equal(error.code, scenario.code, error.message);
+              return true;
+            }
+          );
+
+          if (!scenario.closedPort) assert.equal(requests, 1, "exactly one refresh attempt");
+          const store = await readTokenStore();
+          const stored = mode === "account" ? store.accounts.alpha.account : store.accounts.alpha.projects["project-tenant"];
+          assert.equal(stored.refreshToken, scenario.kept ? `${mode}-refresh-token` : undefined);
+          assert.equal(Boolean(stored.refreshTokenExpiresAt), scenario.kept);
+        } finally {
+          if (!scenario.closedPort) await new Promise((resolveClose) => idp.close(resolveClose));
+        }
+      });
+    });
+  }
+}
+
+test("refresh refusals that keep the token name their own next step", async () => {
+  await withAuthLifecycleEnv(async ({ configDir }) => {
+    await writeLifecycleAccount(configDir);
+    const store = await readTokenStore();
+    store.accounts.default.account.expiresAt = new Date(Date.now() - 60_000).toISOString();
+    await writeTokenStore(store);
+
+    globalThis.fetch = async () => jsonResponse({ error: "organization_disabled" }, 403);
+    await assert.rejects(() => getAccountSession("default"), (error) => {
+      assert.equal(error.nextStep, "Your organization is disabled. Contact your administrator or support, or select another project with: blocks use <tenantId>");
+      return true;
+    });
+
+    globalThis.fetch = async () => jsonResponse({ error: "temporarily_unavailable" }, 503);
+    await assert.rejects(() => getAccountSession("default"), (error) => {
+      assert.equal(error.nextStep, "The identity provider could not check your organization right now. Retry in a moment; your session was kept.");
+      return true;
+    });
+  });
+});
+
 test("device token polling succeeds after authorization_pending retries", async () => {
   await withDevicePollingEnv(async () => {
     let calls = 0;

@@ -614,6 +614,27 @@ async function refreshToken(oidcUrl: string, clientId: string, refreshToken: str
     return await postFormToken(oidcUrl, body, rootTenantId);
   } catch (error) {
     if (error instanceof OidcResponseError) {
+      // Two refusals say nothing about the refresh token itself (blocks-iam OAuthError):
+      // the organization the token is scoped to is disabled (403), or its status could not
+      // be read (503, fail closed). The token stays stored for both -- only
+      // refresh_token_rejected below makes forgetRejectedRefreshToken drop it -- and neither
+      // is retried here: one refresh attempt per command.
+      if (error.oauthError === "organization_disabled") {
+        throw new CliActionableError(
+          `The identity provider refused to refresh the session: the organization is disabled (${error.message}).`,
+          "organization_disabled",
+          "Your organization is disabled. Contact your administrator or support, or select another project with: blocks use <tenantId>"
+        );
+      }
+
+      if (error.oauthError === "temporarily_unavailable") {
+        throw new CliActionableError(
+          `The identity provider could not refresh the session right now (HTTP ${error.status}: ${error.message}).`,
+          "refresh_temporarily_unavailable",
+          "The identity provider could not check your organization right now. Retry in a moment; your session was kept."
+        );
+      }
+
       // The OIDC server's exact wording for an expired/revoked refresh token
       // varies (invalid_grant, blank description, etc.) -- don't depend on it.
       // Always surface a clear, consistent next step instead.
@@ -675,8 +696,18 @@ async function impersonateProject(args: {
 
 // Thrown only once we have an actual response from the identity provider
 // that rejects the request (bad grant, bad client, etc.) -- as opposed to
-// fetch() itself failing before any response came back.
-class OidcResponseError extends Error {}
+// fetch() itself failing before any response came back. Keeps the OAuth `error`
+// code and the HTTP status, which the message (the description) loses.
+class OidcResponseError extends Error {
+  readonly oauthError?: string;
+  readonly status: number;
+
+  constructor(message: string, status: number, oauthError?: string) {
+    super(message);
+    this.status = status;
+    this.oauthError = oauthError;
+  }
+}
 
 async function postFormToken(
   oidcUrl: string,
@@ -699,7 +730,11 @@ async function postFormToken(
 
   const data = parseJson(await response.text()) as TokenResponse;
   if (throwOnOAuthError && (!response.ok || data.error)) {
-    throw new OidcResponseError(data.error_description ?? data.error ?? `OIDC token request failed with HTTP ${response.status}`);
+    throw new OidcResponseError(
+      data.error_description ?? data.error ?? `OIDC token request failed with HTTP ${response.status}`,
+      response.status,
+      data.error
+    );
   }
 
   if (!response.ok && !data.error) {

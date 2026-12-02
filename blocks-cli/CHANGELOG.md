@@ -34,6 +34,28 @@ another release takes it first), because `iam users create` gains flags.
   field out (once the environment runs a Genesis with that behaviour). Pass
   `--evaluation-version 0` for the legacy behaviour. Rules in a `--body`/`--file`
   `validations` array are still sent exactly as given.
+- **IAM user, MFA and session refusals come back as documented failure codes**
+  instead of a raw `Blocks API 4xx ...` line (blocks-iam split user permissions,
+  existing-member create, default-organization activate/deactivate, disabled
+  organizations, TOTP in Blocks Secrets):
+  - `iam users create|update|activate|deactivate|access grant|access revoke`
+    answer a plain 403 with `permission_required` naming the endpoint's own
+    permission (`blocks-iam::iam::create-users`, `update-user-profiles`,
+    `activate-users`, `deactivate-users`, `manage-user-roles`,
+    `revoke-user-access`).
+  - `iam users create` on an existing member: `user_already_member`, pointing
+    to `iam users exists` and `iam users access grant`.
+  - `iam users activate`/`deactivate` outside the default organization:
+    `default_organization_required`, pointing to `iam users access revoke`.
+  - `iam users access grant` refused by IAM's grant rules:
+    `access_grant_not_allowed`.
+  - `mfa totp setup`, `totp verify-setup`, `totp enable` and `mfa verify`:
+    `totp_unavailable` when IAM cannot read the TOTP secret store.
+  - Any other server answer keeps its message unchanged.
+- **`iam users access grant` refuses an empty parsed list** (`--roles ","`)
+  with `empty_list_flag` before sending anything: IAM now clears the list for
+  an existing member when it receives an empty one. The dry-run's `replaces`
+  text states the rule.
 
 ### Fixed
 
@@ -60,6 +82,12 @@ another release takes it first), because `iam users create` gains flags.
   (`^3 || ^4`) made `npm ci` reject the lockfile. The scaffold now pins
   `picomatch ^4.0.7` as a devDependency as a guard, so the lockfile always
   satisfies that range.
+- **A refresh refusal that says nothing about the token no longer forces `blocks login`.**
+  A session refresh answered `organization_disabled` (403) or
+  `temporarily_unavailable` (503) now fails with `organization_disabled` or
+  `refresh_temporarily_unavailable` and keeps the stored refresh token; before,
+  both were reported as `refresh_token_rejected` and the token was deleted.
+  Every other refusal still reports `refresh_token_rejected` and drops it.
 
 ## 0.11.0
 

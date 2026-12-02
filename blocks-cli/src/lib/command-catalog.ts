@@ -1763,6 +1763,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "iam",
     "summary": "Grant roles or permissions to an IAM user.",
     "positional": "<userId>",
+    "details": "Your role in the root project needs blocks-iam::iam::manage-user-roles (permission_required otherwise). A non-empty --roles/--permissions list REPLACES that organization's list and an omitted one is kept; an empty parsed list (--roles \",\") would clear it, so it is refused before any request with empty_list_flag. A grant above your own role is refused with access_grant_not_allowed.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -1777,6 +1778,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "iam",
     "summary": "Revoke an IAM user's roles and permissions.",
     "positional": "<userId>",
+    "details": "Your role in the root project needs blocks-iam::iam::revoke-user-access (permission_required otherwise).",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -1789,7 +1791,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "iam",
     "summary": "Enable a disabled IAM user account.",
     "positional": "<userId>",
-    "details": "Not the same as the user completing their own activation link. --reason is required (IAM's activate request requires it; deactivate takes none) and is refused locally with reason_required when missing.",
+    "details": "Not the same as the user completing their own activation link. --reason is required (IAM's activate request requires it; deactivate takes none) and is refused locally with reason_required when missing. Your role in the root project needs blocks-iam::iam::activate-users (permission_required otherwise). Activating changes the account in every organization, so IAM allows it only from the default organization (default_organization_required); to remove a user from one organization use `iam users access revoke`.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -1801,7 +1803,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "iam users create",
     "family": "iam",
     "summary": "Create an IAM user.",
-    "details": "Requires --email or --user-name; omit --password to let the user set their own via activation mail. --no-send-mail: do not send the activation mail to a brand-new account (it can be sent later). --no-notify-user: do not notify an existing account that is added to the organization. The two flags send sendMail:false / notifyUser:false and win over the same keys in --body/--file; --dry-run shows them.",
+    "details": "Requires --email or --user-name; omit --password to let the user set their own via activation mail. --no-send-mail: do not send the activation mail to a brand-new account (it can be sent later). --no-notify-user: do not notify an existing account that is added to the organization. The two flags send sendMail:false / notifyUser:false and win over the same keys in --body/--file; --dry-run shows them. Your role in the root project needs blocks-iam::iam::create-users (permission_required otherwise). An email that is already a member of the organization is refused with user_already_member and nothing changes: look the user up with `iam users exists` and change their roles with `iam users access grant`.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -1825,6 +1827,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "iam",
     "summary": "Disable an IAM user account, suspending their access.",
     "positional": "<userId>",
+    "details": "Your role in the root project needs blocks-iam::iam::deactivate-users (permission_required otherwise). Deactivating changes the account in every organization, so IAM allows it only from the default organization (default_organization_required); to remove a user from one organization use `iam users access revoke`.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -1879,6 +1882,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "iam",
     "summary": "Update an existing IAM user's profile fields (sparse patch: omitted fields are kept). Roles/permissions/MFA belong to 'iam users access grant' and the MFA commands.",
     "positional": "<id>",
+    "details": "Your role in the root project needs blocks-iam::iam::update-user-profiles (permission_required otherwise).",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -3405,7 +3409,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "mfa totp enable",
     "family": "mfa",
     "summary": "Composed enrollment: totp setup -> (scan the printed QR/secret, enter the code -- interactively prompted if --code is omitted) -> totp...",
-    "details": "Composed enrollment: totp setup -> (scan the printed QR/secret, enter the code -- interactively prompted if --code is omitted) -> totp verify-setup -> method set --mfa-type <n> -> backup-codes generate. One sitting, one confirmation. Non-interactive callers must pass --code or receive interactive_input_required. --mfa-type is required and not defaulted: pass IAM UserMfaType 1 for TOTP (the same value plain mfa method set expects).",
+    "details": "Composed enrollment: totp setup -> (scan the printed QR/secret, enter the code -- interactively prompted if --code is omitted) -> totp verify-setup -> method set --mfa-type <n> -> backup-codes generate. One sitting, one confirmation. Non-interactive callers must pass --code or receive interactive_input_required. --mfa-type is required and not defaulted: pass IAM UserMfaType 1 for TOTP (the same value plain mfa method set expects). Stops with totp_unavailable when IAM cannot read the TOTP secret store; retry later.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -3417,6 +3421,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "mfa totp setup",
     "family": "mfa",
     "summary": "Start TOTP enrollment for the impersonated user.",
+    "details": "Fails with totp_unavailable when IAM cannot read the TOTP secret store; retry later.",
     "scope": "project",
     "mutating": false,
     "flags": []
@@ -3426,6 +3431,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "mfa",
     "summary": "Confirm TOTP enrollment.",
     "positional": "<code>",
+    "details": "May fail with totp_unavailable when IAM cannot read the TOTP secret store; retry later.",
     "scope": "project",
     "mutating": false,
     "flags": [
@@ -3437,7 +3443,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "mfa",
     "summary": "Verify an OTP or step-up challenge.",
     "positional": "<mfaId> <code>",
-    "details": "--auth-type is the UserMfaType that issued it.",
+    "details": "--auth-type is the UserMfaType that issued it. Fails with totp_unavailable when IAM cannot read the TOTP secret store; retry later.",
     "scope": "project",
     "mutating": false,
     "flags": [
