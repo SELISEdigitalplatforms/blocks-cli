@@ -1629,7 +1629,7 @@ GitHub account:
     Whether this Blocks account has a GitHub connection, and the GitHub login
     when connected. Read-only; never opens a browser.
 
-Logic (Blocks OS Logic area):
+Logic (the Blocks OS Logic area):
   blocks logic proxy list [--search <s>] [--active|--inactive] [--page <n>]
                           [--page-size <n>] [--json]
     List Proxies from /logic/v4/Proxies (verbatim). --page is 0-based.

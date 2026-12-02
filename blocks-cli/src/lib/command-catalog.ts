@@ -1278,7 +1278,7 @@ export const commandCatalog: readonly CommandEntry[] = [
   {
     "name": "domain configure",
     "family": "domain",
-    "summary": "Set the project's cookie/custom domain via Blocks OS (Os area) Domain/Configure.",
+    "summary": "Set the project's cookie/custom domain via Domain/Configure in Blocks OS (Os area).",
     "details": "Requires --cookie-domain (non-empty). POSTs { cookieDomain } to /os/v4/Domain/Configure and reports { configured, cookieDomain } because the API does not echo the value. Empty domain fails client-side with domain_missing_required_fields (\"domain name is missing\"), matching the server. No get/remove exists on Blocks OS (Os area) yet. Mutating.",
     "scope": "project",
     "mutating": true,
@@ -4128,7 +4128,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "storage config save",
     "family": "storage",
     "summary": "Upsert: omit --item-id to create; pass --update to update.",
-    "details": "Credentials are sent on create only (Blocks OS (Os area) keeps them in SecretStore; a create whose --name is taken is refused). Once a configuration exists (by --item-id with --update) only the upload settings change: --upload-url-expiry-seconds, --download-url-expiry-seconds, --max-file-size-bytes (max 50 MB) and --upload-completion-required-for. Those four are carried from the stored record, since the server resets any left out. Provider and credential flags are refused on an existing configuration because the server would drop them.",
+    "details": "Credentials are sent on create only (the Blocks OS Os area keeps them in SecretStore; a create whose --name is taken is refused). Once a configuration exists (by --item-id with --update) only the upload settings change: --upload-url-expiry-seconds, --download-url-expiry-seconds, --max-file-size-bytes (max 50 MB) and --upload-completion-required-for. Those four are carried from the stored record, since the server resets any left out. Provider and credential flags are refused on an existing configuration because the server would drop them.",
     "scope": "project",
     "mutating": true,
     "flags": [

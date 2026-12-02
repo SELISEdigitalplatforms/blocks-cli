@@ -231,11 +231,19 @@ export function verifyEndpoints(cliRoot, servicesRoot) {
   return { stdout, stderr, exitCode: 0 };
 }
 
-const isMain = process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
-if (isMain) {
+function isMain() {
+  try {
+    return process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false; // argv[1] is not a file (some runners and loaders): imported, not run
+  }
+}
+
+if (isMain()) {
   const cliRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
   const result = verifyEndpoints(cliRoot, join(cliRoot, "..", ".."));
   for (const line of result.stdout) console.log(line);
   for (const line of result.stderr) console.error(line);
-  process.exit(result.exitCode);
+  // exitCode rather than exit(): a piped stdout is flushed before the process ends.
+  process.exitCode = result.exitCode;
 }

@@ -66,7 +66,8 @@ test("area subfolders are walked (H3)", () => {
 test("controllers under tests, import, bin or obj are ignored (example 6, C3)", () => {
   const all = collectServerRoutes(netReact, ".", true).map((route) => route.segments.join("/"));
   assert.ok(all.includes("Mail/Save"));
-  assert.equal(all.some((path) => /^(Fake|Legacy|Stale)\//.test(path)), false, all.join(", "));
+  assert.equal(all.some((path) => /^(Fake|Hidden|Legacy|Stale)\//.test(path)), false, all.join(", "));
+  assert.equal(serves("os", "GET", "Hidden/Get"), false);
 });
 
 test("iam and release keep today's route building (H7)", () => {
@@ -94,8 +95,10 @@ test("calls no controller in their area serves are reported in the existing MISM
   assert.deepEqual(result.stdout, []);
   assert.deepEqual(result.stderr, [
     [
-      "MISMATCH: 6 CLI call(s) have no matching controller route+verb:",
+      "MISMATCH: 7 CLI call(s) have no matching controller route+verb:",
       "  GET /os/v4/Fake/Get",
+      "    called from: src/calls.ts",
+      "  GET /os/v4/Hidden/Get",
       "    called from: src/calls.ts",
       "  GET /os/v4/Legacy/Get",
       "    called from: src/calls.ts",

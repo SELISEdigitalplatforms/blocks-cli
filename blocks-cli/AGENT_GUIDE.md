@@ -647,7 +647,7 @@ fixed server-side — send from the app with `@seliseblocks/client` meanwhile.
 
 ## Logic: Functions
 
-Serverless Node 24 handlers on Blocks OS (Logic area) (`/logic/v4/Functions/*`). The lifecycle is **create → save (working copy) → test → deploy**; saving never changes what callers get, and trigger settings are snapshotted at deploy.
+Serverless Node 24 handlers on Blocks OS (Logic area), at `/logic/v4/Functions/*`. The lifecycle is **create → save (working copy) → test → deploy**; saving never changes what callers get, and trigger settings are snapshotted at deploy.
 
 ```bash
 blocks logic function create --name shipping-quote --template minimal --dry-run --json
@@ -707,7 +707,7 @@ An update can change only the upload settings (`--upload-url-expiry-seconds`, `-
 
 ## Captcha
 
-Project-scoped login-captcha configuration via `/os/v4/captcha/*` (Blocks OS Os area). blocks-iam enforces the FIRST enabled configuration in id order at login; the CLI reports it as `activeForLogin`.
+Project-scoped login-captcha configuration via `/os/v4/captcha/*` (the Blocks OS Os area). blocks-iam enforces the FIRST enabled configuration in id order at login; the CLI reports it as `activeForLogin`.
 
 ```bash
 blocks captcha list --json
@@ -722,7 +722,7 @@ blocks captcha delete <id> --dry-run --json                      # also retires 
 
 ## Secrets
 
-The project's secret store via `/os/v4/Secrets/*` (Blocks OS Os area). One record per secret with status (`active`|`locked`|`deleted`), an optional access list, rotation history and an audit trail. **The CLI never prints a secret value**: there is no read-value command, `get`/`list`/`audit` return metadata only, and dry-run output redacts values. If a user needs to read a value, that happens in the Blocks portal.
+The project's secret store via `/os/v4/Secrets/*` (the Blocks OS Os area). One record per secret with status (`active`|`locked`|`deleted`), an optional access list, rotation history and an audit trail. **The CLI never prints a secret value**: there is no read-value command, `get`/`list`/`audit` return metadata only, and dry-run output redacts values. If a user needs to read a value, that happens in the Blocks portal.
 
 ```bash
 blocks secrets list --json
