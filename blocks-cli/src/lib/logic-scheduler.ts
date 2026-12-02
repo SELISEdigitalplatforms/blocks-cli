@@ -249,15 +249,13 @@ export async function listSchedules(options: SchedulerContext & {
 }): Promise<unknown> {
   const result = await blocksRequest<unknown>(`${LOGIC_SCHEDULER_API}/GetSchedules`, {
     ...apiCtx(options),
+    // GetSchedulesRequestDto declares a non-nullable `string SearchKey`, so the API
+    // rejects a body without it (400 "The SearchKey field is required."). Send an
+    // empty string when not searching, as the console does.
     body: {
-      Search: options.search,
-      search: options.search,
+      SearchKey: options.search ?? "",
       PageNumber: options.page,
-      pageNumber: options.page,
-      Page: options.page,
-      page: options.page,
-      PageSize: options.pageSize,
-      pageSize: options.pageSize
+      PageSize: options.pageSize
     }
   });
   return redactSchedulerSecrets(result);
@@ -281,7 +279,7 @@ export async function findScheduleById(options: SchedulerContext & { scheduleId:
   for (let page = 0; page < 50; page += 1) {
     const listed = await blocksRequest<unknown>(`${LOGIC_SCHEDULER_API}/GetSchedules`, {
       ...apiCtx(options),
-      body: { PageNumber: page, pageNumber: page, Page: page, page, PageSize: 100, pageSize: 100 }
+      body: { SearchKey: "", PageNumber: page, PageSize: 100 }
     });
     const rows = schedulesFromList(listed);
     const hit = rows.find((row) => readString(row, "itemId", "ItemId") === options.scheduleId);

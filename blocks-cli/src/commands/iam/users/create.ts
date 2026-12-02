@@ -21,7 +21,12 @@ export async function iamUsersCreate(argv: string[]): Promise<void> {
       phoneNumber: stringFlag(flags, "phone-number") || undefined,
       roles: listFlag(flags, "roles"),
       userName: stringFlag(flags, "user-name") || undefined
-    })
+    }),
+    // IAM reads sendMail only when the address gets a brand-new account (false: no
+    // activation mail; one can be sent later), and notifyUser only when an existing
+    // account is added to the organization. The flags win over --body/--file.
+    ...(booleanFlag(flags, "no-send-mail") ? { sendMail: false } : {}),
+    ...(booleanFlag(flags, "no-notify-user") ? { notifyUser: false } : {})
   };
 
   if (!body.email && !body.userName) throw new Error("Provide --email or --user-name (or set it in --body/--file).");
