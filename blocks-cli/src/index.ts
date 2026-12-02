@@ -871,7 +871,12 @@ Projects:
     wins over the account selection, so sessions in other project directories
     keep their own project. If a different project was selected,
     stops that impersonation first to reclaim a fresh account refresh token
-    before starting the new one.
+    before starting the new one. If the new project cannot be started
+    (unknown, root or unshared tenant), restarts the previous project's
+    session, keeps it selected and fails with project_switch_failed; if that
+    restart fails too, clears the selection and fails with
+    project_not_selected, so later project-scoped commands stop instead of
+    running with account tokens.
 
   blocks deselect
     Stop the active impersonation (restoring a fresh account refresh token),
@@ -896,8 +901,11 @@ IAM:
     blocks iam users get <id> [--organization-id <id>] [--json]
     blocks iam users create --email <e>|--user-name <n> [--first-name] [--last-name]
                                 [--password] [--phone-number] [--organization-id]
-                                [--roles a,b] [--permissions a,b] [--body '<json>'|--file <path>]
-                                [--dry-run] [--yes] [--json]
+                                [--roles a,b] [--permissions a,b] [--no-send-mail] [--no-notify-user]
+                                [--body '<json>'|--file <path>] [--dry-run] [--yes] [--json]
+      --no-send-mail: do not send the activation mail to a brand-new account
+      (it can be sent later). --no-notify-user: do not notify an existing
+      account that is added to the organization. Both win over --body/--file.
     blocks iam users update <id> [--first-name] [--last-name] [--phone-number]
                                 [--organization-id] [--roles a,b] [--permissions a,b]
                                 [--body '<json>'|--file <path>] [--dry-run] [--yes] [--json]
@@ -1758,7 +1766,8 @@ Logic (the Blocks OS Logic area):
     Delete a schedule. Requires confirmation.
 
   blocks logic scheduler list [--search <s>] [--page <n>] [--page-size <n>] [--json]
-    List schedules (signing secrets never echoed).
+    List schedules (signing secrets never echoed). --search is sent as
+    SearchKey ("" when omitted).
 
 Source control (GitHub, through the account connected via 'github connect' or the portal):
   blocks git status [--json]
@@ -1800,7 +1809,10 @@ Scaffold:
     @seliseblocks/client (a single createBlocksClient() instance) using the SDK
     hosted IdP flow: blocksClient.auth.idp.redirectToProvider() on login click
     and blocksClient.auth.idp.callback() on /login/callback. Includes route
-    guards, auto-refresh through auth.oidc.refreshToken(), live
+    guards (signed in only when IAM's auth/me answers 2xx with claims; any
+    other answer or a network error means signed out, and a refused callback
+    shows its error instead of navigating), auto-refresh through
+    auth.oidc.refreshToken(), live
     auth/iam/localization SDK examples, a Profile landing page, environment
     config, and safe .gitignore defaults.
     Uses the selected project (see 'use') unless --x-blocks-key overrides it.
