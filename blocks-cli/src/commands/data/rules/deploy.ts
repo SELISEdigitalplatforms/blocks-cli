@@ -1,7 +1,7 @@
 import { booleanFlag } from "../../../lib/args.js";
 import { blocksRequest } from "../../../lib/api.js";
 import { confirmMutation } from "../../../lib/confirm.js";
-import { readRulesFile, validateSecurityEntries } from "../../../lib/data-files.js";
+import { readRulesFile, validatePolicyRules, validateSecurityEntries } from "../../../lib/data-files.js";
 import { unwrapDataArray, unwrapSchemaListResponse } from "../../../lib/data-response.js";
 import { writeOutput } from "../../../lib/output.js";
 import { requestContext } from "../../../lib/request-context.js";
@@ -25,8 +25,12 @@ export async function dataRulesDeploy(argv: string[]): Promise<void> {
     if (dryRun && error.code === "ENOENT") return {};
     throw error;
   });
-  const securityErrors = validateSecurityEntries(rules as Record<string, unknown>);
-  if (securityErrors.length) throw new Error(`Rules validation failed:\n${securityErrors.join("\n")}`);
+  // The rules.json checks of `data validate` (security entries and policy rules), before anything is written.
+  const ruleErrors = [
+    ...validateSecurityEntries(rules as Record<string, unknown>),
+    ...validatePolicyRules(rules as Record<string, unknown>)
+  ];
+  if (ruleErrors.length) throw new Error(`Rules validation failed:\n${ruleErrors.join("\n")}`);
   const security = (Array.isArray(rules.security) ? rules.security : []) as LocalSecurity[];
   const policies = (Array.isArray(rules.policies) ? rules.policies : []) as LocalPolicy[];
 

@@ -1577,8 +1577,9 @@ test("data validation save builds one rule from scalar flags, naming the type in
   ], { cwd, env });
 
   assert.equal(result.status, 0, result.stderr);
+  // A flag-built rule is saved at evaluationVersion 3, like the console's (blocks-cli#64, D1).
   assert.deepEqual(JSON.parse(result.stdout).request.validations, [
-    { errorMessage: "Digits only", isActive: true, type: 1, value: "^[0-9]+$" }
+    { errorMessage: "Digits only", evaluationVersion: 3, isActive: true, type: 1, value: "^[0-9]+$" }
   ]);
 
   // Names normalize, and the raw enum numbers still work for anything already scripted.
@@ -1589,7 +1590,7 @@ test("data validation save builds one rule from scalar flags, naming the type in
   ], { cwd, env });
   assert.equal(byNumber.status, 0, byNumber.stderr);
   // A length bound is sent as a number, the way the server reads it back.
-  assert.deepEqual(JSON.parse(byNumber.stdout).request.validations, [{ isActive: true, type: 2, value: 3 }]);
+  assert.deepEqual(JSON.parse(byNumber.stdout).request.validations, [{ evaluationVersion: 3, isActive: true, type: 2, value: 3 }]);
 
   const byHyphenatedName = run([
     "data", "validation", "save",
