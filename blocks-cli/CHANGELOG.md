@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+The version is set when this ships (0.12.0, together with the other changes
+of that release).
+
+### Added
+
+- **Mail per-organization support.** Mail configurations and templates now
+  belong to an IAM organization, and the CLI could only create them in the
+  Default organization:
+  - `mail config save` and `mail template save` take `--organization-id`
+    (omitted: the Default organization on a create; an update keeps its
+    organization). `mail config save` also takes `--organization-default` /
+    `--organization-default=false`, and refuses it on an inbound configuration
+    (`inbound_organization_default`) before sending anything.
+  - `mail config list` and `mail template list` take `--organization-id`.
+    Omitted, `config list` still lists every configuration, and `template list`
+    lists the Default organization's templates (the server's default).
+  - New `mail config usage <configurationId>`: how many templates name a
+    configuration (`mail_configuration_not_found` for an unknown id).
+  - `mail config delete` reads that count before the prompt, names it there and
+    adds `templateCount` to its output. It never blocks the delete, and
+    `--dry-run` stays offline.
+
 ## 0.11.0
 
 ### Added

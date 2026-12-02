@@ -1,6 +1,7 @@
 import { booleanFlag, optionalBooleanFlag, optionalIntegerFlag, stringFlag } from "../../../lib/args.js";
 import { blocksRequest } from "../../../lib/api.js";
 import { confirmMutation } from "../../../lib/confirm.js";
+import { CliActionableError } from "../../../lib/errors.js";
 import { compact, jsonBodyFlag } from "../../../lib/json-flag.js";
 import { carryCurrent, findInList } from "../../../lib/merge-current.js";
 import { redactSecrets } from "../../../lib/redact.js";
@@ -28,7 +29,14 @@ export async function mailConfigSave(argv: string[]): Promise<void> {
       enableSSL: optionalBooleanFlag(flags, "enable-ssl"),
       host: stringFlag(flags, "host") || undefined,
       isInbound: optionalBooleanFlag(flags, "inbound"),
+      // The organization's default outbound configuration. Not sent when omitted, so an update
+      // keeps the stored mark.
+      isOrganizationDefault: optionalBooleanFlag(flags, "organization-default"),
       mailboxAddress: stringFlag(flags, "mailbox-address") || undefined,
+      // The IAM organization the configuration belongs to. Sent only when given: on a create the
+      // server reads a missing one as the Default organization ("default"); on an update it keeps
+      // the stored organization and refuses a different one.
+      organizationId: stringFlag(flags, "organization-id") || undefined,
       port: optionalIntegerFlag(flags, "port"),
       provider: enumFlag(flags, "provider", PROVIDERS),
       securityMode: enumFlag(flags, "security-mode", SECURITY_MODES),
@@ -40,6 +48,10 @@ export async function mailConfigSave(argv: string[]): Promise<void> {
       tenantId: stringFlag(flags, "entra-tenant-id") || undefined
     })
   };
+
+  // Checked on the flags and --body/--file first, so the plainly invalid combination fails before
+  // the update read below, and again on the merged body once the stored direction is known.
+  refuseInboundOrganizationDefault(overrides);
 
   const configurationId = typeof overrides.configurationId === "string" ? overrides.configurationId : undefined;
 
@@ -57,7 +69,8 @@ export async function mailConfigSave(argv: string[]): Promise<void> {
   // takes no password; its client secret is never returned either, and leaving
   // --client-secret out of an edit keeps the stored one. The server refuses a change of
   // provider or direction on an existing record. A new configuration has nothing to
-  // read, so its dry-run stays offline.
+  // read, so its dry-run stays offline. organizationId and isOrganizationDefault are not
+  // carried: the server keeps both when they are absent.
   const current = configurationId
     ? carryCurrent(
         findInList(
@@ -77,6 +90,7 @@ export async function mailConfigSave(argv: string[]): Promise<void> {
     : {};
 
   const body = { ...current, ...overrides };
+  refuseInboundOrganizationDefault(body);
 
   if (booleanFlag(flags, "dry-run")) {
     writeOutput({ dryRun: true, endpoint: "/os/v4/Mail/Save", request: redactSecrets(body) }, flags);
@@ -92,6 +106,17 @@ export async function mailConfigSave(argv: string[]): Promise<void> {
     projectTenantId: projectKey
   });
   writeOutput(result, flags);
+}
+
+/** The server refuses the organization-default mark on an inbound configuration; say so before sending. */
+function refuseInboundOrganizationDefault(body: Record<string, unknown>): void {
+  if (body.isInbound === true && body.isOrganizationDefault === true) {
+    throw new CliActionableError(
+      "An inbound configuration can't be the organization default",
+      "inbound_organization_default",
+      "Drop --organization-default, or mark an outbound configuration of the organization instead."
+    );
+  }
 }
 
 function enumFlag(flags: Record<string, string | boolean>, name: string, values: Record<string, number>): number | undefined {

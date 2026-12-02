@@ -3085,6 +3085,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "mail",
     "summary": "Delete a mail configuration.",
     "positional": "<configurationId>",
+    "details": "Before the prompt, reads how many templates still name the configuration (blocks-os::mail::gets) and names a nonzero count in the prompt; the output gains templateCount. The count only informs and never blocks the delete; when it cannot be read the delete runs as before. --dry-run stays offline. Needs blocks-os::mail::delete.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -3119,15 +3120,18 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "mail config list",
     "family": "mail",
     "summary": "List SMTP/inbound mail configurations for the selected project.",
+    "details": "--organization-id <id> lists that IAM organization's configurations plus the Default organization's, which every organization shares; --organization-id default lists the Default organization's only; omitted lists every configuration. Organization ids come from `blocks iam organizations list`. Needs blocks-os::mail::gets.",
     "scope": "project",
     "mutating": false,
-    "flags": []
+    "flags": [
+      "organization-id"
+    ]
   },
   {
     "name": "mail config save",
     "family": "mail",
     "summary": "Create or update an SMTP / inbound mail server configuration.",
-    "details": "Upsert: omit --configuration-id to create; pass it to update. --provider takes amazon-ses, zoho or office365-smtp (or the raw number); --security-mode takes legacy, none, starttls or ssl-on-connect. office365-smtp is outbound-only OAuth: pass --entra-tenant-id (the Microsoft Entra tenant, not the Blocks one), --client-id, --client-secret and --mailbox-address, and no --account-password; the server fixes host, port and TLS. The client secret goes to Blocks Secrets and is never returned; omit it on an update to keep the stored one. Provider and direction cannot change on an existing configuration. --account-password and --client-secret are redacted from dry-run output.",
+    "details": "Upsert: omit --configuration-id to create; pass it to update. --provider takes amazon-ses, zoho or office365-smtp (or the raw number); --security-mode takes legacy, none, starttls or ssl-on-connect. office365-smtp is outbound-only OAuth: pass --entra-tenant-id (the Microsoft Entra tenant, not the Blocks one), --client-id, --client-secret and --mailbox-address, and no --account-password; the server fixes host, port and TLS. The client secret goes to Blocks Secrets and is never returned; omit it on an update to keep the stored one. Provider and direction cannot change on an existing configuration. --account-password and --client-secret are redacted from dry-run output. --organization-id puts a new configuration in that IAM organization; omitted, it goes to the Default organization. An update keeps its organization: leave the flag out (the server refuses a different one). --organization-default (or --organization-default=false) sets or clears the organization's default outbound configuration; omitted, the stored mark is kept. It is refused on an inbound configuration (inbound_organization_default) before anything is sent. Organization ids come from `blocks iam organizations list`. Needs blocks-os::mail::save.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -3143,10 +3147,24 @@ export const commandCatalog: readonly CommandEntry[] = [
       "inbound",
       "mailbox-address",
       "name",
+      "organization-default",
+      "organization-id",
       "port",
       "sender-address",
       "sender-name",
       "sender-username"
+    ]
+  },
+  {
+    "name": "mail config usage",
+    "family": "mail",
+    "summary": "Show how many mail templates name a mail configuration.",
+    "positional": "<configurationId>",
+    "details": "Pass the id as an argument or with --id. Prints `<N> template(s) use mail configuration '<id>'.`; --json prints the server response {isSuccess, templateCount}. An unknown id fails with mail_configuration_not_found. Counts templates across all organizations. Read-only. Needs blocks-os::mail::gets.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "id"
     ]
   },
   {
@@ -3266,11 +3284,13 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "mail template list",
     "family": "mail",
     "summary": "List mail templates, optionally filtered by configuration.",
+    "details": "--organization-id <id> lists that IAM organization's templates; omitted (or default), the server lists the Default organization's templates only. Organization ids come from `blocks iam organizations list`. Needs blocks-os::mail-template::gets.",
     "scope": "project",
     "mutating": false,
     "flags": [
       "configuration-id",
       "language",
+      "organization-id",
       "page-number",
       "page-size",
       "search",
@@ -3282,7 +3302,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "mail template save",
     "family": "mail",
     "summary": "Create or update a mail template for one language.",
-    "details": "Upsert: omit --item-id to create; pass it to update.",
+    "details": "Upsert: omit --item-id to create; pass it to update. --organization-id puts a new template in that IAM organization; omitted, it goes to the Default organization. An update keeps its organization (the server refuses a different one). Organization ids come from `blocks iam organizations list`. Needs blocks-os::mail-template::save.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -3295,6 +3315,7 @@ export const commandCatalog: readonly CommandEntry[] = [
       "json-content",
       "language",
       "name",
+      "organization-id",
       "subject",
       "template-body"
     ]
