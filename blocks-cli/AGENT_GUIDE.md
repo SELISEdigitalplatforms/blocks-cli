@@ -591,6 +591,7 @@ blocks mail config save --name <n> --provider office365-smtp --entra-tenant-id <
   --client-id <appId> --client-secret <s> --mailbox-address <addr> \
   --sender-name <n> --sender-address <addr> --dry-run --json      # Office 365 (OAuth, outbound)
 blocks mail config delete <configurationId> --dry-run --json
+blocks mail config usage <configurationId> --json   # {isSuccess, templateCount}: templates that name it
 blocks mail config duplicate <configurationId> [--client-secret <s>] --dry-run --json   # Office 365 copies need a new secret
 
 blocks mail template list --configuration-id <id> --json
@@ -603,6 +604,20 @@ blocks mail template clone <itemId> --name <n> --dry-run --json
 blocks mail mailbox list --inbound=false --page-number 1 --page-size 20 --json
 blocks mail mailbox get <messageId> --json
 ```
+
+Mail configurations and templates belong to an IAM organization (ids from `blocks iam organizations list`):
+
+```bash
+blocks mail config save --name <n> ... --organization-id <orgId> --organization-default --dry-run --json
+blocks mail config list --organization-id <orgId> --json        # that organization's plus the Default organization's
+blocks mail template save --configuration-id <id> --name <n> ... --organization-id <orgId> --dry-run --json
+blocks mail template list --organization-id <orgId> --json      # omitted: Default organization only
+```
+
+- Omitting `--organization-id` on a create puts the record in the Default organization (`default`). An update keeps the stored organization; don't pass a different one (the server refuses it).
+- `mail config list` without `--organization-id` lists every configuration; `--organization-id default` lists the Default organization's only.
+- `--organization-default` marks the organization's default outbound configuration (`=false` clears it; omitted keeps it). An inbound configuration can't be one: the CLI fails with `inbound_organization_default` before sending.
+- `mail config delete` reads the template count first and names it in the prompt and output (`templateCount`); it never blocks the delete. Use `mail config usage` to check without deleting.
 
 Treat `--account-password` as a secret; the CLI redacts it in `--dry-run` output but the live response is still yours to protect.
 

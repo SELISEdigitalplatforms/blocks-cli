@@ -18,6 +18,9 @@ export async function mailTemplateSave(argv: string[]): Promise<void> {
       language: stringFlag(flags, "language") || undefined,
       mailConfigurationId: stringFlag(flags, "configuration-id") || undefined,
       name: stringFlag(flags, "name") || undefined,
+      // Sent only when given: a create without it lands in the Default organization, and an
+      // update keeps the stored organization (the server refuses a different one).
+      organizationId: stringFlag(flags, "organization-id") || undefined,
       templateBody: stringFlag(flags, "template-body") || undefined,
       templateSubject: stringFlag(flags, "subject") || undefined
     })

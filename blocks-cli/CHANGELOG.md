@@ -3,7 +3,8 @@
 ## Unreleased
 
 The version is set when this ships: the next unpublished minor (0.12.0 unless
-another release takes it first), because `iam users create` gains flags.
+another release takes it first), because `iam users create` and the mail
+commands gain flags.
 
 ### Added
 
@@ -26,6 +27,22 @@ another release takes it first), because `iam users create` gains flags.
   brand-new account and `notifyUser` only when an existing account is added to
   the organization. The flags send `sendMail: false` / `notifyUser: false`, win
   over the same keys in `--body`/`--file`, and show in `--dry-run`.
+- **Mail per-organization support.** Mail configurations and templates now
+  belong to an IAM organization, and the CLI could only create them in the
+  Default organization:
+  - `mail config save` and `mail template save` take `--organization-id`
+    (omitted: the Default organization on a create; an update keeps its
+    organization). `mail config save` also takes `--organization-default` /
+    `--organization-default=false`, and refuses it on an inbound configuration
+    (`inbound_organization_default`) before sending anything.
+  - `mail config list` and `mail template list` take `--organization-id`.
+    Omitted, `config list` still lists every configuration, and `template list`
+    lists the Default organization's templates (the server's default).
+  - New `mail config usage <configurationId>`: how many templates name a
+    configuration (`mail_configuration_not_found` for an unknown id).
+  - `mail config delete` reads that count before the prompt, names a nonzero
+    count there and adds `templateCount` to its output. It never blocks the delete, and
+    `--dry-run` stays offline.
 
 ### Changed
 

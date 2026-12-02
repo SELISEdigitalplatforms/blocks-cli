@@ -233,6 +233,7 @@ import { mailConfigDuplicate } from "./commands/mail/config/duplicate.js";
 import { mailConfigGet } from "./commands/mail/config/get.js";
 import { mailConfigList } from "./commands/mail/config/list.js";
 import { mailConfigSave } from "./commands/mail/config/save.js";
+import { mailConfigUsage } from "./commands/mail/config/usage.js";
 import { mailMailboxGet } from "./commands/mail/mailbox/get.js";
 import { mailMailboxList } from "./commands/mail/mailbox/list.js";
 import { mailSend } from "./commands/mail/send.js";
@@ -498,6 +499,7 @@ const commands: Partial<Record<string, CommandHandler>> = {
   "mail:config:save": mailConfigSave,
   "mail:config:delete": mailConfigDelete,
   "mail:config:duplicate": mailConfigDuplicate,
+  "mail:config:usage": mailConfigUsage,
   "mail:template:list": mailTemplateList,
   "mail:template:get": mailTemplateGet,
   "mail:template:save": mailTemplateSave,
@@ -1016,28 +1018,42 @@ MFA (/iam/v4/mfa*, project-scoped: requires a selected project, impersonated pro
   blocks mfa backup-codes use <userId> <code> [--json]
 
 Mail (/os/v4/Mail/* — project-scoped: requires a selected project, impersonated project token only):
-  blocks mail config list [--json]
-    List SMTP/inbound mail configurations for the selected project.
+  blocks mail config list [--organization-id <id|default>] [--json]
+    List SMTP/inbound mail configurations for the selected project. --organization-id <id>
+    lists that IAM organization's configurations plus the Default organization's; 'default'
+    lists the Default organization's only; omitted lists every configuration.
   blocks mail config get <name> [--json]
   blocks mail config save [--configuration-id <id>] [--name <n>] [--host <h>] [--port <n>]
                               [--enable-ssl] [--sender-name] [--sender-address] [--sender-username]
                               [--account-password] [--inbound]
                               [--provider amazon-ses|zoho|office365-smtp] [--security-mode]
                               [--entra-tenant-id] [--client-id] [--client-secret] [--mailbox-address]
+                              [--organization-id <id>] [--organization-default[=false]]
                               [--body '<json>'|--file <path>] [--dry-run] [--yes] [--json]
     Upsert: omit --configuration-id to create; pass it to update.
+    --organization-id puts a new configuration in that IAM organization (omitted: the Default
+    organization); an update keeps its organization. --organization-default marks the
+    organization's default outbound configuration (refused on an inbound one).
     office365-smtp (outbound only) takes --entra-tenant-id, --client-id, --client-secret and
     --mailbox-address instead of a username/password; host, port and TLS are fixed by the server.
   blocks mail config delete <configurationId> [--dry-run] [--yes] [--json]
+    Reads how many templates still name the configuration first, names a nonzero count in the
+    prompt and adds templateCount to the output. It never blocks the delete.
+  blocks mail config usage <configurationId>|--id <id> [--json]
+    How many mail templates name the configuration. Needs blocks-os::mail::gets.
   blocks mail config duplicate <configurationId> [--client-secret] [--dry-run] [--yes] [--json]
     An office365-smtp copy needs its own --client-secret; it never shares the source's.
   blocks mail template list [--page-number] [--page-size] [--search] [--sort-by] [--sort-desc]
-                              [--configuration-id] [--language] [--json]
+                              [--configuration-id] [--language] [--organization-id <id|default>]
+                              [--json]
+    Omitting --organization-id lists the Default organization's templates only.
   blocks mail template get <itemId> [--json]
   blocks mail template save [--item-id <id>] [--configuration-id] [--name] [--language]
                               [--subject] [--template-body] [--json-content] [--image-id]
-                              [--image-url] [--body '<json>'|--file <path>] [--dry-run] [--yes] [--json]
-    Upsert: omit --item-id to create; pass it to update.
+                              [--image-url] [--organization-id <id>]
+                              [--body '<json>'|--file <path>] [--dry-run] [--yes] [--json]
+    Upsert: omit --item-id to create; pass it to update. --organization-id puts a new template
+    in that IAM organization (omitted: the Default organization); an update keeps its organization.
   blocks mail template delete <itemId> [--dry-run] [--yes] [--json]
   blocks mail template clone <itemId> [--configuration-id] [--language] [--name] [--subject]
                               [--dry-run] [--yes] [--json]
