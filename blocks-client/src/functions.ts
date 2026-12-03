@@ -49,6 +49,7 @@ export type FnErrorCode =
   | 'FN_TENANT_DISABLED'
   | 'FN_FUNCTION_PAUSED'
   | 'FN_MIDDLEWARE_TIMEOUT'
+  | 'FN_TIMEOUT'
   | 'FN_RESOURCE_TIMEOUT'
   | 'FN_RESOURCE_BUSY'
   | 'FN_RESOURCE_ERROR'
@@ -68,6 +69,11 @@ export type FnErrorCode =
   | 'FN_QUEUE_INVALID'
   | 'FN_BLOCKS_INVALID'
   | 'FN_BLOCKS_UNAVAILABLE'
+  | 'FN_FETCH_INVALID'
+  | 'FN_FETCH_BLOCKED'
+  | 'FN_FETCH_TOO_LARGE'
+  | 'FN_FETCH_FAILED'
+  | 'FN_FETCH_LOOP'
   | 'FN_ERROR';
 
 /** Body of every error answer. */
@@ -319,6 +325,12 @@ export interface FnContext extends FnResources {
   readonly response: FnResponse;
   /** Verified token claims, or null when the call has no token. */
   readonly user: FnUser | null;
+  /**
+   * The caller's raw token (already verified), e.g. to call another API as the caller. Undefined without a caller
+   * (actions, queue, schedule, public calls without a token), and for a root admin impersonating the project unless
+   * the function setting `allowImpersonatedToken` is true. Never log or store it.
+   */
+  readonly token: string | undefined;
   readonly auth: FnAuth;
   readonly trigger: FnTrigger;
   /**
