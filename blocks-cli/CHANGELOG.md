@@ -1,5 +1,113 @@
 # Changelog
 
+## 0.12.0
+
+Behaviour changes to note before upgrading: `data validation save` now sends
+`evaluationVersion: 3` by default (pass `--evaluation-version 0` for the legacy
+behaviour), several IAM/MFA refusals now return documented failure codes
+instead of a raw `Blocks API 4xx` line, and `iam users access grant` refuses an
+empty parsed list. See **Changed** below.
+
+### Added
+
+- **The seven newer validation types in `data validation save --type`:** `reference` (12),
+  `in` (13), `notin` (14), `minitems` (15), `maxitems` (16), `uniqueitems` (17) and
+  `notexistsin` (18), by name or number, in Genesis' `ValidationType` order. `reference` and
+  `notexistsin` take the target schema as `--value` and optionally the target field as
+  `--secondary-value` (default ItemId); `in`/`notin` send a comma-separated `--value` as a
+  list of strings; `minitems`/`maxitems` take a whole number of 0 or more; `uniqueitems`
+  takes no value. New errors: `invalid_validation_value`, `unexpected_validation_value`.
+- **`--evaluation-version 0|1|2|3` on `data validation save`.** Errors as
+  `invalid_evaluation_version` otherwise.
+- **`data validate` and `data rules deploy` check cross-schema access rules offline:** an
+  unknown operator, an `EXISTS_IN`/`NOT_EXISTS_IN` rule without `reference.schemaName` (or
+  with an empty `reference.fieldName`), and a lookup rule in a deny policy are listed before
+  anything is written. `reference`, its `filter`, `when` and `targetFilter` still round-trip
+  verbatim.
+- **`iam users create --no-send-mail` and `--no-notify-user`.** `notifyUser:
+  false` alone never stopped the activation mail: IAM reads `sendMail` for a
+  brand-new account and `notifyUser` only when an existing account is added to
+  the organization. The flags send `sendMail: false` / `notifyUser: false`, win
+  over the same keys in `--body`/`--file`, and show in `--dry-run`.
+- **Mail per-organization support.** Mail configurations and templates now
+  belong to an IAM organization, and the CLI could only create them in the
+  Default organization:
+  - `mail config save` and `mail template save` take `--organization-id`
+    (omitted: the Default organization on a create; an update keeps its
+    organization). `mail config save` also takes `--organization-default` /
+    `--organization-default=false`, and refuses it on an inbound configuration
+    (`inbound_organization_default`) before sending anything.
+  - `mail config list` and `mail template list` take `--organization-id`.
+    Omitted, `config list` still lists every configuration, and `template list`
+    lists the Default organization's templates (the server's default).
+  - New `mail config usage <configurationId>`: how many templates name a
+    configuration (`mail_configuration_not_found` for an unknown id).
+  - `mail config delete` reads that count before the prompt, names a nonzero
+    count there and adds `templateCount` to its output. It never blocks the delete, and
+    `--dry-run` stays offline.
+
+### Changed
+
+- **A rule built from `data validation save` flags is sent with `evaluationVersion: 3`,**
+  as the console saves new rules: `notempty` then also refuses an insert that leaves the
+  field out (once the environment runs a Genesis with that behaviour). Pass
+  `--evaluation-version 0` for the legacy behaviour. Rules in a `--body`/`--file`
+  `validations` array are still sent exactly as given.
+- **IAM user, MFA and session refusals come back as documented failure codes**
+  instead of a raw `Blocks API 4xx ...` line (blocks-iam split user permissions,
+  existing-member create, default-organization activate/deactivate, disabled
+  organizations, TOTP in Blocks Secrets):
+  - `iam users create|update|activate|deactivate|access grant|access revoke`
+    answer a plain 403 with `permission_required` naming the endpoint's own
+    permission (`blocks-iam::iam::create-users`, `update-user-profiles`,
+    `activate-users`, `deactivate-users`, `manage-user-roles`,
+    `revoke-user-access`).
+  - `iam users create` on an existing member: `user_already_member`, pointing
+    to `iam users exists` and `iam users access grant`.
+  - `iam users activate`/`deactivate` outside the default organization:
+    `default_organization_required`, pointing to `iam users access revoke`.
+  - `iam users access grant` refused by IAM's grant rules:
+    `access_grant_not_allowed`.
+  - `mfa totp setup`, `totp verify-setup`, `totp enable` and `mfa verify`:
+    `totp_unavailable` when IAM cannot read the TOTP secret store.
+  - Any other server answer keeps its message unchanged.
+- **`iam users access grant` refuses an empty parsed list** (`--roles ","`)
+  with `empty_list_flag` before sending anything: IAM now clears the list for
+  an existing member when it receives an empty one. The dry-run's `replaces`
+  text states the rule.
+
+### Fixed
+
+- **`logic scheduler list` (and `update`/`delete`, which look schedules up the
+  same way) no longer fail with 400.** GetSchedules binds a non-nullable
+  `SearchKey`, and the CLI sent `Search` plus casing aliases. The body is now
+  `{SearchKey, PageNumber, PageSize}`, with `SearchKey: ""` when not searching.
+- **A failed `blocks use` no longer leaves the session in root-tenant account
+  mode.** The previous project's impersonation is stopped before the new one
+  starts; when the new one failed, nothing restarted it. Now the previous
+  project is restarted and stays selected (`project_switch_failed`); if that
+  fails too, the selection is cleared (`project_not_selected`) so later
+  project-scoped commands stop instead of running with account tokens. The
+  whole switch holds the auth transition lock.
+- **`blocks new web` apps no longer treat a 401 from `auth/me` as signed in.**
+  `userInfo()` never throws on a non-2xx answer, so the 401 body counted as
+  claims. The session check now asks `auth.isAuthenticated()` first and accepts
+  claims only with a string `sub` and no `error`; a network error means signed
+  out. A callback IAM refuses with `isSuccess: false`, or one that fails on the
+  network, is shown as an error; an older session check can no longer
+  overwrite a newer one; and the callback page waits for the session check before navigating.
+- **`blocks new web` apps keep `npm ci` working in the Release build.** A tree
+  that hoisted picomatch 2 (tailwind 3) against vite 8's `fdir` peer range
+  (`^3 || ^4`) made `npm ci` reject the lockfile. The scaffold now pins
+  `picomatch ^4.0.7` as a devDependency as a guard, so the lockfile always
+  satisfies that range.
+- **A refresh refusal that says nothing about the token no longer forces `blocks login`.**
+  A session refresh answered `organization_disabled` (403) or
+  `temporarily_unavailable` (503) now fails with `organization_disabled` or
+  `refresh_temporarily_unavailable` and keeps the stored refresh token; before,
+  both were reported as `refresh_token_rejected` and the token was deleted.
+  Every other refusal still reports `refresh_token_rejected` and drops it.
+
 ## 0.11.0
 
 ### Added

@@ -233,6 +233,7 @@ import { mailConfigDuplicate } from "./commands/mail/config/duplicate.js";
 import { mailConfigGet } from "./commands/mail/config/get.js";
 import { mailConfigList } from "./commands/mail/config/list.js";
 import { mailConfigSave } from "./commands/mail/config/save.js";
+import { mailConfigUsage } from "./commands/mail/config/usage.js";
 import { mailMailboxGet } from "./commands/mail/mailbox/get.js";
 import { mailMailboxList } from "./commands/mail/mailbox/list.js";
 import { mailSend } from "./commands/mail/send.js";
@@ -498,6 +499,7 @@ const commands: Partial<Record<string, CommandHandler>> = {
   "mail:config:save": mailConfigSave,
   "mail:config:delete": mailConfigDelete,
   "mail:config:duplicate": mailConfigDuplicate,
+  "mail:config:usage": mailConfigUsage,
   "mail:template:list": mailTemplateList,
   "mail:template:get": mailTemplateGet,
   "mail:template:save": mailTemplateSave,
@@ -871,7 +873,12 @@ Projects:
     wins over the account selection, so sessions in other project directories
     keep their own project. If a different project was selected,
     stops that impersonation first to reclaim a fresh account refresh token
-    before starting the new one.
+    before starting the new one. If the new project cannot be started
+    (unknown, root or unshared tenant), restarts the previous project's
+    session, keeps it selected and fails with project_switch_failed; if that
+    restart fails too, clears the selection and fails with
+    project_not_selected, so later project-scoped commands stop instead of
+    running with account tokens.
 
   blocks deselect
     Stop the active impersonation (restoring a fresh account refresh token),
@@ -896,8 +903,11 @@ IAM:
     blocks iam users get <id> [--organization-id <id>] [--json]
     blocks iam users create --email <e>|--user-name <n> [--first-name] [--last-name]
                                 [--password] [--phone-number] [--organization-id]
-                                [--roles a,b] [--permissions a,b] [--body '<json>'|--file <path>]
-                                [--dry-run] [--yes] [--json]
+                                [--roles a,b] [--permissions a,b] [--no-send-mail] [--no-notify-user]
+                                [--body '<json>'|--file <path>] [--dry-run] [--yes] [--json]
+      --no-send-mail: do not send the activation mail to a brand-new account
+      (it can be sent later). --no-notify-user: do not notify an existing
+      account that is added to the organization. Both win over --body/--file.
     blocks iam users update <id> [--first-name] [--last-name] [--phone-number]
                                 [--organization-id] [--roles a,b] [--permissions a,b]
                                 [--body '<json>'|--file <path>] [--dry-run] [--yes] [--json]
@@ -1008,28 +1018,42 @@ MFA (/iam/v4/mfa*, project-scoped: requires a selected project, impersonated pro
   blocks mfa backup-codes use <userId> <code> [--json]
 
 Mail (/os/v4/Mail/* — project-scoped: requires a selected project, impersonated project token only):
-  blocks mail config list [--json]
-    List SMTP/inbound mail configurations for the selected project.
+  blocks mail config list [--organization-id <id|default>] [--json]
+    List SMTP/inbound mail configurations for the selected project. --organization-id <id>
+    lists that IAM organization's configurations plus the Default organization's; 'default'
+    lists the Default organization's only; omitted lists every configuration.
   blocks mail config get <name> [--json]
   blocks mail config save [--configuration-id <id>] [--name <n>] [--host <h>] [--port <n>]
                               [--enable-ssl] [--sender-name] [--sender-address] [--sender-username]
                               [--account-password] [--inbound]
                               [--provider amazon-ses|zoho|office365-smtp] [--security-mode]
                               [--entra-tenant-id] [--client-id] [--client-secret] [--mailbox-address]
+                              [--organization-id <id>] [--organization-default[=false]]
                               [--body '<json>'|--file <path>] [--dry-run] [--yes] [--json]
     Upsert: omit --configuration-id to create; pass it to update.
+    --organization-id puts a new configuration in that IAM organization (omitted: the Default
+    organization); an update keeps its organization. --organization-default marks the
+    organization's default outbound configuration (refused on an inbound one).
     office365-smtp (outbound only) takes --entra-tenant-id, --client-id, --client-secret and
     --mailbox-address instead of a username/password; host, port and TLS are fixed by the server.
   blocks mail config delete <configurationId> [--dry-run] [--yes] [--json]
+    Reads how many templates still name the configuration first, names a nonzero count in the
+    prompt and adds templateCount to the output. It never blocks the delete.
+  blocks mail config usage <configurationId>|--id <id> [--json]
+    How many mail templates name the configuration. Needs blocks-os::mail::gets.
   blocks mail config duplicate <configurationId> [--client-secret] [--dry-run] [--yes] [--json]
     An office365-smtp copy needs its own --client-secret; it never shares the source's.
   blocks mail template list [--page-number] [--page-size] [--search] [--sort-by] [--sort-desc]
-                              [--configuration-id] [--language] [--json]
+                              [--configuration-id] [--language] [--organization-id <id|default>]
+                              [--json]
+    Omitting --organization-id lists the Default organization's templates only.
   blocks mail template get <itemId> [--json]
   blocks mail template save [--item-id <id>] [--configuration-id] [--name] [--language]
                               [--subject] [--template-body] [--json-content] [--image-id]
-                              [--image-url] [--body '<json>'|--file <path>] [--dry-run] [--yes] [--json]
-    Upsert: omit --item-id to create; pass it to update.
+                              [--image-url] [--organization-id <id>]
+                              [--body '<json>'|--file <path>] [--dry-run] [--yes] [--json]
+    Upsert: omit --item-id to create; pass it to update. --organization-id puts a new template
+    in that IAM organization (omitted: the Default organization); an update keeps its organization.
   blocks mail template delete <itemId> [--dry-run] [--yes] [--json]
   blocks mail template clone <itemId> [--configuration-id] [--language] [--name] [--subject]
                               [--dry-run] [--yes] [--json]
@@ -1086,7 +1110,7 @@ Storage (/os/v4/Storage/* — project-scoped: requires a selected project, imper
   blocks storage config list [--json]
   blocks storage config get <name> [--json]
     Each secret shows only a status (<field>Status: none|active|locked|archived|missing|
-    unavailable); blocks-os never returns a secret value.
+    unavailable); Blocks OS (Os area) never returns a secret value.
   blocks storage config save [--item-id <id>] [--name <n>] [--strategy] [--connection-string]
                               [--secret-key] [--access-key] [--region-endpoint] [--host] [--port]
                               [--username] [--password] [--remote-base-path] [--update]
@@ -1101,7 +1125,7 @@ Storage (/os/v4/Storage/* — project-scoped: requires a selected project, imper
 Domain (/os/v4/Domain/* — project-scoped: requires a selected project, impersonated project token only):
   blocks domain configure --cookie-domain <hostname> [--dry-run] [--yes] [--json]
     Set the tenant cookie/custom domain via Domain/Configure. There is no CLI
-    read-back or remove today (blocks-os exposes configure only). Mutating.
+    read-back or remove today (the Blocks OS Os area exposes configure only). Mutating.
 
 Certificate (/os/v4/Certificate/* — project-scoped: requires a selected project, impersonated project token only):
   blocks certificate upload --file <path.pem> [--third-party] [--provider-ref <id>] [--dry-run] [--yes] [--json]
@@ -1629,7 +1653,7 @@ GitHub account:
     Whether this Blocks account has a GitHub connection, and the GitHub login
     when connected. Read-only; never opens a browser.
 
-Logic (blocks-logic):
+Logic (the Blocks OS Logic area):
   blocks logic proxy list [--search <s>] [--active|--inactive] [--page <n>]
                           [--page-size <n>] [--json]
     List Proxies from /logic/v4/Proxies (verbatim). --page is 0-based.
@@ -1758,7 +1782,8 @@ Logic (blocks-logic):
     Delete a schedule. Requires confirmation.
 
   blocks logic scheduler list [--search <s>] [--page <n>] [--page-size <n>] [--json]
-    List schedules (signing secrets never echoed).
+    List schedules (signing secrets never echoed). --search is sent as
+    SearchKey ("" when omitted).
 
 Source control (GitHub, through the account connected via 'github connect' or the portal):
   blocks git status [--json]
@@ -1800,7 +1825,10 @@ Scaffold:
     @seliseblocks/client (a single createBlocksClient() instance) using the SDK
     hosted IdP flow: blocksClient.auth.idp.redirectToProvider() on login click
     and blocksClient.auth.idp.callback() on /login/callback. Includes route
-    guards, auto-refresh through auth.oidc.refreshToken(), live
+    guards (signed in only when IAM's auth/me answers 2xx with claims; any
+    other answer or a network error means signed out, and a refused callback
+    shows its error instead of navigating), auto-refresh through
+    auth.oidc.refreshToken(), live
     auth/iam/localization SDK examples, a Profile landing page, environment
     config, and safe .gitignore defaults.
     Uses the selected project (see 'use') unless --x-blocks-key overrides it.

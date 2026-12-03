@@ -1,7 +1,7 @@
 import { booleanFlag, stringFlag } from "../../../lib/args.js";
 import { blocksRequest } from "../../../lib/api.js";
 import { confirmMutation } from "../../../lib/confirm.js";
-import { CliActionableError } from "../../../lib/errors.js";
+import { CliActionableError, withIamUserErrors } from "../../../lib/errors.js";
 import { compact, jsonBodyFlag } from "../../../lib/json-flag.js";
 import { writeOutput } from "../../../lib/output.js";
 import { requestContext } from "../../../lib/request-context.js";
@@ -63,11 +63,14 @@ export async function iamUsersUpdate(argv: string[]): Promise<void> {
 
   await confirmMutation(flags, `Update IAM user '${id}'.`);
   const projectKey = await selectedProject(flags);
-  const result = await blocksRequest<unknown>(`/iam/v4/iam/users/${encodeURIComponent(id)}`, {
-    body,
-    impersonatedProjectAuth: true,
-    ...requestContext(flags),
-    projectTenantId: projectKey
-  });
+  const result = await withIamUserErrors(
+    "blocks-iam::iam::update-user-profiles",
+    blocksRequest<unknown>(`/iam/v4/iam/users/${encodeURIComponent(id)}`, {
+      body,
+      impersonatedProjectAuth: true,
+      ...requestContext(flags),
+      projectTenantId: projectKey
+    })
+  );
   writeOutput(result, flags);
 }

@@ -16,6 +16,8 @@ export async function mailTemplateList(argv: string[]): Promise<void> {
       IsDescending: optionalBooleanFlag(flags, "sort-desc"),
       Language: stringFlag(flags, "language") || undefined,
       MailConfigurationId: stringFlag(flags, "configuration-id") || undefined,
+      // Omitted: the server lists the Default organization's templates only.
+      OrganizationId: stringFlag(flags, "organization-id") || undefined,
       PageNumber: integerFlag(flags, "page-number", 1),
       PageSize: integerFlag(flags, "page-size", 20),
       SearchKey: stringFlag(flags, "search") || undefined,

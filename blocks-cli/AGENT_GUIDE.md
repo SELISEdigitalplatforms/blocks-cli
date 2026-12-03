@@ -363,7 +363,9 @@ Rules:
 - Rich payloads (identity provider config, OIDC client config, user/role/permission create-update bodies, etc.) accept `--body '<json>'` or `--file <path.json>` on top of the documented convenience flags - use whichever is easier for the exact fields you need to set. A payload file may carry a UTF-8 BOM (PowerShell's `Out-File -Encoding utf8` and Notepad both write one); it is stripped before parsing.
 - `iam roles update`, `iam signup-settings save`, `iam permissions update`, `auth config save`, `auth oidc-clients save` and `auth client-credentials save --item-id` read the current record first and merge your flags over it, because their endpoints replace the whole document. Omitting a flag keeps the stored value. To clear a boolean, pass it explicitly (`--is-default=false`); to clear a text field, use `--body '{"description": ""}'` -- an empty convenience flag reads as "not passed" and keeps the stored value.
 - `iam users update` is a sparse patch (the server keeps omitted/null fields itself, `""` via `--body` clears one), so it sends only the fields you pass and needs no read. Roles, permissions and MFA state are not part of this endpoint any more -- the CLI rejects them with a pointer to `iam users access grant` and the MFA commands.
-- `iam users access grant`: a non-empty `--roles` or `--permissions` REPLACES that organization's list (an omitted one is kept). The dry-run prints `current` so you can see what a grant would drop; pass the complete set.
+- `iam users access grant`: a non-empty `--roles` or `--permissions` REPLACES that organization's list (an omitted one is kept). The dry-run prints `current` so you can see what a grant would drop; pass the complete set. An empty list would clear it on the server, so `--roles ","` (or `--permissions ","`) is refused before any request with `empty_list_flag`; to take a user out of an organization use `iam users access revoke`.
+- Each `iam users` mutation needs its own permission on your role in the root project: `create` needs `blocks-iam::iam::create-users`, `update` needs `update-user-profiles`, `access grant` needs `manage-user-roles`, `access revoke` needs `revoke-user-access`, `activate` needs `activate-users` and `deactivate` needs `deactivate-users` (all `blocks-iam::iam::...`). A 403 without one of IAM's own rule codes comes back as `permission_required` naming the missing one; a 403 from `create`, `update` or `access revoke` that carries `Access_Grant_Not_Allowed` keeps IAM's raw `Blocks API 403` message (your role may not touch that user's roles), and `blocks login` does not fix it.
+- `iam users create` on an email that is already a member fails with `user_already_member` and changes nothing; run `iam users exists <email> --json`, then `iam users access grant <userId>`. `iam users activate`/`deactivate` work only from the default organization (`default_organization_required`); from another organization, remove the user with `iam users access revoke <userId> --organization-id <id>`, and never retry from another organization or account.
 - `auth idp create`/`update`, `auth client-credentials save`, and `auth oidc-clients save`/`rotate-secret` can return a `client_secret` shown only once. Never print, log, commit, or otherwise persist it outside what the user explicitly asked to store; treat that response the same as any other CLI-managed secret.
 - Do not add IAM/MFA/Auth admin behavior outside these supported CLI commands unless the CLI package is explicitly extended and tested.
 
@@ -449,6 +451,14 @@ blocks data rules deploy --yes --json
 1 CLS (CLS needs `fieldNames`), and `accessLevel` 0 Inherited / 1 User / 2 Public / 3 Custom. They are
 checked before anything is sent, and a missing target schema fails the deploy before any write.
 
+`policies[].ruleGroup` is copied verbatim by pull and deploy, including the cross-schema lookup
+operators `EXISTS_IN` (15) and `NOT_EXISTS_IN` (16) with `reference: { schemaName, fieldName?, filter? }`
+(`fieldName` defaults to `ItemId`). `data validate` and `data rules deploy` check the shape offline
+before any write: every `operator` is a PolicyOperator name (any case) or 0-16, each lookup rule has a
+`reference.schemaName`, and a deny policy (`isAllowPolicy: false`) holds no lookup rule, in `rules`
+and in `nestedGroups`. Whether the target schema and field fit is checked by the server only; its
+refusal reason is shown as the error.
+
 Reload Data schema configuration only after approval:
 
 ```bash
@@ -473,7 +483,7 @@ Same rules as everywhere else: `--dry-run` before any mutating command, then `--
 
 **`--file` means two different things depending on the command.** Everywhere else in this CLI (`--body '<json>'`/`--file <path.json>`), `--file` is a JSON payload file read by `jsonBodyFlag`. On the `data files *` upload commands (`upload-to-url`, `upload-to-local-storage`), `--file` is instead the local binary file to read and upload - there is no JSON payload involved. Don't conflate the two: passing a JSON path to `data files upload-to-local-storage --file` uploads the JSON text as the file's bytes, it does not set a request body.
 
-**Prefer the composed `data files upload` over the manual steps below.** For cloud storage it creates the file/version metadata (declaring size, content type and a SHA-256 checksum), PUTs the bytes with the headers the server names, and -- when the storage configuration requires completion for the access modifier -- completes the upload so blocks-data verifies it and promotes it out of quarantine, failing with the `rejectionReason` if verification rejects it. For local storage it performs one multipart call. `--object-access-level Creator|Organization` and `--inherits-parent-access=false` set the file's default access. Either path creates the visible object directly—there is no DMS registration step:
+**Prefer the composed `data files upload` over the manual steps below.** For cloud storage it creates the file/version metadata (declaring size, content type and a SHA-256 checksum), PUTs the bytes with the headers the server names, and -- when the storage configuration requires completion for the access modifier -- completes the upload so Blocks OS (Data area) verifies it and promotes it out of quarantine, failing with the `rejectionReason` if verification rejects it. For local storage it performs one multipart call. `--object-access-level Creator|Organization` and `--inherits-parent-access=false` set the file's default access. Either path creates the visible object directly—there is no DMS registration step:
 
 ```bash
 blocks data files upload --file ./invoice.pdf --access-modifier Public --dry-run --json
@@ -581,6 +591,7 @@ blocks mail config save --name <n> --provider office365-smtp --entra-tenant-id <
   --client-id <appId> --client-secret <s> --mailbox-address <addr> \
   --sender-name <n> --sender-address <addr> --dry-run --json      # Office 365 (OAuth, outbound)
 blocks mail config delete <configurationId> --dry-run --json
+blocks mail config usage <configurationId> --json   # {isSuccess, templateCount}: templates that name it
 blocks mail config duplicate <configurationId> [--client-secret <s>] --dry-run --json   # Office 365 copies need a new secret
 
 blocks mail template list --configuration-id <id> --json
@@ -593,6 +604,20 @@ blocks mail template clone <itemId> --name <n> --dry-run --json
 blocks mail mailbox list --inbound=false --page-number 1 --page-size 20 --json
 blocks mail mailbox get <messageId> --json
 ```
+
+Mail configurations and templates belong to an IAM organization (ids from `blocks iam organizations list`):
+
+```bash
+blocks mail config save --name <n> ... --organization-id <orgId> --organization-default --dry-run --json
+blocks mail config list --organization-id <orgId> --json        # that organization's plus the Default organization's
+blocks mail template save --configuration-id <id> --name <n> ... --organization-id <orgId> --dry-run --json
+blocks mail template list --organization-id <orgId> --json      # omitted: Default organization only
+```
+
+- Omitting `--organization-id` on a create puts the record in the Default organization (`default`). An update keeps the stored organization; don't pass a different one (the server refuses it).
+- `mail config list` without `--organization-id` lists every configuration; `--organization-id default` lists the Default organization's only.
+- `--organization-default` marks the organization's default outbound configuration (`=false` clears it; omitted keeps it). An inbound configuration can't be one: the CLI fails with `inbound_organization_default` before sending.
+- `mail config delete` reads the template count first and names it in the prompt and output (`templateCount`); it never blocks the delete. Use `mail config usage` to check without deleting.
 
 Treat `--account-password` as a secret; the CLI redacts it in `--dry-run` output but the live response is still yours to protect.
 
@@ -640,14 +665,14 @@ blocks notifier mark-read <notificationId> --dry-run --json
 blocks notifier mark-all-read --dry-run --json
 ```
 
-A send needs `blocks-logic::notifier::send` on your role (401 → `permission_required`). blocks-logic
-still resolves configurations in the root project for the CLI's impersonated session, so sending
+A send needs `blocks-logic::notifier::send` on your role (401 → `permission_required`). Blocks OS
+(Logic area) still resolves configurations in the root project for the CLI's impersonated session, so sending
 through a project's own configuration fails with `notify_impersonation_unsupported` until that is
 fixed server-side — send from the app with `@seliseblocks/client` meanwhile.
 
 ## Logic: Functions
 
-Serverless Node 24 handlers on blocks-logic (`/logic/v4/Functions/*`). The lifecycle is **create → save (working copy) → test → deploy**; saving never changes what callers get, and trigger settings are snapshotted at deploy.
+Serverless Node 24 handlers on Blocks OS (Logic area), at `/logic/v4/Functions/*`. The lifecycle is **create → save (working copy) → test → deploy**; saving never changes what callers get, and trigger settings are snapshotted at deploy.
 
 ```bash
 blocks logic function create --name shipping-quote --template minimal --dry-run --json
@@ -701,13 +726,13 @@ blocks storage config save --item-id <id> --update --max-file-size-bytes <n> --y
 blocks storage config delete <name> --dry-run --json
 ```
 
-`--secret-key`, `--access-key`, `--password`, and `--connection-string` are secrets, sent on create only; blocks-os keeps them in SecretStore. `list`/`get` never return a secret value: each secret has a status field (`connectionStringStatus`, `secretKeyStatus`, `accessKeyStatus`, `passwordStatus`, `sftpSecretKeyStatus`: `none`, `active`, `locked`, `archived`, `missing`, `unavailable`). The CLI also redacts secret-named fields in `--dry-run`, `list` and `get` output.
+`--secret-key`, `--access-key`, `--password`, and `--connection-string` are secrets, sent on create only; Blocks OS (Os area) keeps them in SecretStore. `list`/`get` never return a secret value: each secret has a status field (`connectionStringStatus`, `secretKeyStatus`, `accessKeyStatus`, `passwordStatus`, `sftpSecretKeyStatus`: `none`, `active`, `locked`, `archived`, `missing`, `unavailable`). The CLI also redacts secret-named fields in `--dry-run`, `list` and `get` output.
 
-An update can change only the upload settings (`--upload-url-expiry-seconds`, `--download-url-expiry-seconds`, `--max-file-size-bytes`, `--upload-completion-required-for Public,Private`). The provider and its credentials are fixed at create: blocks-os drops them on an update and still reports success, so the CLI refuses them (`delete` and re-create to change them). The four upload settings are read from the stored record and carried, because the server resets any left out.
+An update can change only the upload settings (`--upload-url-expiry-seconds`, `--download-url-expiry-seconds`, `--max-file-size-bytes`, `--upload-completion-required-for Public,Private`). The provider and its credentials are fixed at create: Blocks OS (Os area) drops them on an update and still reports success, so the CLI refuses them (`delete` and re-create to change them). The four upload settings are read from the stored record and carried, because the server resets any left out.
 
 ## Captcha
 
-Project-scoped login-captcha configuration via `/os/v4/captcha/*` (blocks-os). blocks-iam enforces the FIRST enabled configuration in id order at login; the CLI reports it as `activeForLogin`.
+Project-scoped login-captcha configuration via `/os/v4/captcha/*` (the Blocks OS Os area). blocks-iam enforces the FIRST enabled configuration in id order at login; the CLI reports it as `activeForLogin`.
 
 ```bash
 blocks captcha list --json
@@ -722,7 +747,7 @@ blocks captcha delete <id> --dry-run --json                      # also retires 
 
 ## Secrets
 
-The project's secret store via `/os/v4/Secrets/*` (blocks-os). One record per secret with status (`active`|`locked`|`deleted`), an optional access list, rotation history and an audit trail. **The CLI never prints a secret value**: there is no read-value command, `get`/`list`/`audit` return metadata only, and dry-run output redacts values. If a user needs to read a value, that happens in the Blocks portal.
+The project's secret store via `/os/v4/Secrets/*` (the Blocks OS Os area). One record per secret with status (`active`|`locked`|`deleted`), an optional access list, rotation history and an audit trail. **The CLI never prints a secret value**: there is no read-value command, `get`/`list`/`audit` return metadata only, and dry-run output redacts values. If a user needs to read a value, that happens in the Blocks portal.
 
 ```bash
 blocks secrets list --json
@@ -825,8 +850,17 @@ The binding lives in `blocks.json` as `repo: { provider, fullName, url, branch }
 - `device_login_network_error`: check connectivity to the configured identity provider, then restart `blocks login --account <account>`.
 - `refresh_token_rejected`: the identity provider revoked the refresh token; the CLI drops it from the store on the spot, so `blocks auth status --json` now reports it `missing` rather than `available`. Locally run `blocks login --account <account>`; in Studio the binder treats this as a sign-in problem and starts the device-login card itself.
 - `refresh_network_error`: check the network and configured OIDC URL, then retry.
+- `organization_disabled`: the identity provider will not refresh a session for a disabled organization. The refresh token stays stored. Tell the user to contact their administrator or support, or select another project with `blocks use <tenantId>`; `blocks login` does not help.
+- `refresh_temporarily_unavailable`: the identity provider could not check the organization's status (503). The refresh token stays stored, so `blocks auth status --json` still reports it `available`; retry the command in a moment instead of logging in again.
+- `permission_required` (`iam users` mutations): your role in the root project lacks the permission named in `message`; an admin adds it, then `blocks login` so the token carries it.
+- `user_already_member`: the email is already a member of the organization and nothing changed; follow `nextStep` (`iam users exists`, then `iam users access grant`).
+- `default_organization_required`: activate/deactivate is allowed only from the default organization; use `iam users access revoke <userId> --organization-id <id>` to remove the user from your organization instead.
+- `access_grant_not_allowed`: your role may not grant those roles or permissions to this user; an admin above those roles must grant them.
+- `empty_list_flag`: `--roles`/`--permissions` parsed to an empty list; pass the full set the user should end up with, or use `iam users access revoke`.
+- `totp_unavailable`: IAM could not read the TOTP secret store; retry later, do not restart enrollment.
 - `auth_repair_required`: inspect `blocks auth status --json`; if local storage is unreadable or stale, run `blocks auth remove <account>`, then `blocks auth status --json` and `blocks login --account <account>`.
 - `project_not_selected`: run `blocks projects list`, then `blocks use <projectTenantId>`.
+- `project_switch_failed`: `blocks use <tenantId>` could not start the new project (unknown, root or unshared tenant); the message gives the server's reason. The CLI restarted the previous project's session and kept it selected, so later commands still run in that project. Fix the cause (the tenant id, or ask for the project to be shared), then run `blocks use <tenantId>` again. When even the previous project could not be restarted, `blocks use` instead fails with `project_not_selected` and clears the selection, so project-scoped commands stop rather than run with account tokens.
 - `project_token_tenant_mismatch`: the identity provider issued a project session scoped to a different tenant than the one selected (the message names both). The CLI discarded it and sent nothing with it; it already tried a fresh impersonation. Run `blocks login --account <account>`, then `blocks use <projectTenantId>`. Never work around it by retrying until a command "succeeds" -- that is how another tenant's data used to come back with exit 0.
 - `project_refresh_token_missing`: the current project session cannot refresh or stop safely; run `blocks login --account <account>` to establish a fresh account session, then select the project again.
 - `missing_project_name`: pass a project name, for example `blocks projects create "<name>"`.
@@ -834,8 +868,11 @@ The binding lives in `blocks.json` as `repo: { provider, fullName, url, branch }
 - `project_create_failed`: creation was rejected; inspect `message`, then run `blocks projects list --json` before deciding whether to retry.
 - `json_payload_shell_mangled` (any `--body`/`--file` command): the shell mangled the JSON before the CLI saw it - PowerShell removes the inner double quotes, cmd.exe leaves the outer single quotes attached. Do not rewrite the JSON; write the payload to a file and pass `--file <path.json>`, or use the escaped form the message names.
 - `invalid_validation_type` (from `data validation save`): the message lists the accepted type names; re-run with one of them.
-- `missing_validation_value` / `missing_validation_secondary_value` (from `data validation save`): pass `--value`, and `--secondary-value` too for `lengthrange`/`range`. Only `--type notempty` takes no value.
-- `validation_rules_conflict` (from `data validation save`): `--type` and a `validations` array in `--body`/`--file` both describe the rule list. Keep one.
+- `missing_validation_value` / `missing_validation_secondary_value` (from `data validation save`): pass `--value`, and `--secondary-value` too for `lengthrange`/`range`. Only `--type notempty` and `uniqueitems` take no value. `reference`/`notexistsin` take the target schema name (optional `--secondary-value` target field, default ItemId); `in`/`notin` a comma-separated list with at least one item.
+- `invalid_validation_value` (from `data validation save`): `minitems`/`maxitems` need a whole number of 0 or more.
+- `unexpected_validation_value` (from `data validation save`): `--type uniqueitems` takes no `--value`; drop it.
+- `invalid_evaluation_version` (from `data validation save`): `--evaluation-version` is 0, 1, 2 or 3. A rule built from flags defaults to 3 (like the console: `notempty` also fails an insert that leaves the field out); pass `0` only to keep the legacy behaviour on purpose. Rules in a `--body`/`--file` `validations` array are sent as given, so set `evaluationVersion` there.
+- `validation_rules_conflict` (from `data validation save`): `--type` (or `--evaluation-version`) and a `validations` array in `--body`/`--file` both describe the rule list. Keep one.
 - `missing_validation_rules` (from `data validation save`): pass one rule as `--type <name> --value <value>`, or several as a `validations` array via `--body`/`--file`.
 - `gatewayReload.ok: false` in a successful data mutation: the write was applied and only the reload failed, so the change is stored but not live. Run `blocks data reload --yes`. Do NOT re-run the write - repeating a `data validation save` used to be what produced "Validation already exists for this schema field".
 - `interactive_input_required`: the command needs a value that was not supplied and cannot prompt without a TTY. Re-run with the explicit flag named by the command documentation; common cases are `new web --app-domain ... --client-id ...` and `mfa totp enable --code ...`.

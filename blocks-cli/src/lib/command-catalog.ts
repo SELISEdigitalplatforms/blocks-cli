@@ -859,7 +859,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "data files upload",
     "family": "data",
     "summary": "Cloud: create file/version metadata, PUT bytes to the returned URL, then complete the upload when required.",
-    "details": "Declares size, content type and a SHA-256 checksum so blocks-data can refuse an oversized file and verify it. When the storage configuration requires completion for the access modifier, the bytes land in quarantine and the command calls complete-upload; a rejected upload fails with its reason. Local: one multipart request. The file appears in the object tree without registration.",
+    "details": "Declares size, content type and a SHA-256 checksum so Blocks OS (Data area) can refuse an oversized file and verify it. When the storage configuration requires completion for the access modifier, the bytes land in quarantine and the command calls complete-upload; a rejected upload fails with its reason. Local: one multipart request. The file appears in the object tree without registration.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -940,7 +940,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "data rules deploy",
     "family": "data",
     "summary": "Apply schema security and data-access policies.",
-    "details": "Mutating; supports dry-run and confirmation. Resolves each policy's destination schema id and any existing policy id by name -- never reuses a source-project id. Security entries take a schemaName (resolved the same way, so one data sync can create and lock down a schema) or a raw schemaId; they are checked (operation 0-3, policyType, accessLevel, fieldNames) before anything is sent, including on --dry-run, and a missing target schema fails the deploy before any write.",
+    "details": "Mutating; supports dry-run and confirmation. Resolves each policy's destination schema id and any existing policy id by name -- never reuses a source-project id. Security entries take a schemaName (resolved the same way, so one data sync can create and lock down a schema) or a raw schemaId; they are checked (operation 0-3, policyType, accessLevel, fieldNames) before anything is sent, including on --dry-run, as are the policies' lookup rules (the same checks as 'data validate'), and a missing target schema fails the deploy before any write.",
     "scope": "project",
     "mutating": true,
     "flags": []
@@ -1171,7 +1171,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "data validate",
     "family": "data",
     "summary": "Validate local blocks/data/schemas/*.json and blocks/data/rules.json before pushing.",
-    "details": "Local-only.",
+    "details": "Local-only; makes no network request. Besides the schema files and security entries, checks each policy's ruleGroup (rules and nestedGroups): every operator is a PolicyOperator name or 0-16, EXISTS_IN/NOT_EXISTS_IN rules carry reference.schemaName (and a non-empty reference.fieldName when set), and a deny policy (isAllowPolicy false) uses no lookup rule. Target schema and field fit stay server-side checks.",
     "scope": "local",
     "mutating": false,
     "flags": []
@@ -1241,12 +1241,13 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "data validation save",
     "family": "data",
     "summary": "Create or replace the field-level validation rules on a schema field.",
-    "details": "One rule from scalar flags: --type regex --value \"^[0-9]+$\" --error-message \"Digits only\". Several rules: a \"validations\" array via --body/--file. --type accepts a name (notempty, regex, minlength, maxlength, lengthrange, equal, notequal, greaterthan, lessthan, greaterthanorequal, lessthanorequal, range) or its number. --item-id is optional: without it the command finds the field's existing rule record and updates it. The endpoint replaces the whole rule list, so the rules passed are the rules the field ends up with; --dry-run reports how many it would replace.",
+    "details": "One rule from scalar flags: --type regex --value \"^[0-9]+$\" --error-message \"Digits only\". Several rules: a \"validations\" array via --body/--file. --type accepts a name (notempty, regex, minlength, maxlength, lengthrange, equal, notequal, greaterthan, lessthan, greaterthanorequal, lessthanorequal, range, reference, in, notin, minitems, maxitems, uniqueitems, notexistsin) or its number 0-18. Values: notempty and uniqueitems take no --value; reference and notexistsin take the target schema name as --value and optionally the target field as --secondary-value (default ItemId); in and notin take a comma-separated --value, sent as a list of strings (numeric items need --body); minitems and maxitems take a whole number of 0 or more; lengthrange and range need both bounds. --evaluation-version 0|1|2|3 sets how the rule is evaluated (0 legacy, 1 list items one by one, 2 deleted reference targets don't count, 3 notempty also fails a property an insert leaves out); a rule built from flags defaults to 3, like the console. Rules in a --body/--file \"validations\" array are sent exactly as given, without an added evaluationVersion. --item-id is optional: without it the command finds the field's existing rule record and updates it. The endpoint replaces the whole rule list, so the rules passed are the rules the field ends up with; --dry-run reports how many it would replace.",
     "scope": "project",
     "mutating": true,
     "flags": [
       "body",
       "error-message",
+      "evaluation-version",
       "field-name",
       "file",
       "is-active",
@@ -1278,8 +1279,8 @@ export const commandCatalog: readonly CommandEntry[] = [
   {
     "name": "domain configure",
     "family": "domain",
-    "summary": "Set the project's cookie/custom domain via blocks-os Domain/Configure.",
-    "details": "Requires --cookie-domain (non-empty). POSTs { cookieDomain } to /os/v4/Domain/Configure and reports { configured, cookieDomain } because the API does not echo the value. Empty domain fails client-side with domain_missing_required_fields (\"domain name is missing\"), matching the server. No get/remove exists on blocks-os yet. Mutating.",
+    "summary": "Set the project's cookie/custom domain via Domain/Configure in Blocks OS (Os area).",
+    "details": "Requires --cookie-domain (non-empty). POSTs { cookieDomain } to /os/v4/Domain/Configure and reports { configured, cookieDomain } because the API does not echo the value. Empty domain fails client-side with domain_missing_required_fields (\"domain name is missing\"), matching the server. No get/remove exists on Blocks OS (Os area) yet. Mutating.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -1762,6 +1763,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "iam",
     "summary": "Grant roles or permissions to an IAM user.",
     "positional": "<userId>",
+    "details": "Your role in the root project needs blocks-iam::iam::manage-user-roles (permission_required otherwise). A non-empty --roles/--permissions list REPLACES that organization's list and an omitted one is kept; an empty parsed list (--roles \",\") would clear it, so it is refused before any request with empty_list_flag. A grant above your own role is refused with access_grant_not_allowed.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -1776,6 +1778,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "iam",
     "summary": "Revoke an IAM user's roles and permissions.",
     "positional": "<userId>",
+    "details": "Your role in the root project needs blocks-iam::iam::revoke-user-access (permission_required otherwise).",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -1788,7 +1791,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "iam",
     "summary": "Enable a disabled IAM user account.",
     "positional": "<userId>",
-    "details": "Not the same as the user completing their own activation link. --reason is required (IAM's activate request requires it; deactivate takes none) and is refused locally with reason_required when missing.",
+    "details": "Not the same as the user completing their own activation link. --reason is required (IAM's activate request requires it; deactivate takes none) and is refused locally with reason_required when missing. Your role in the root project needs blocks-iam::iam::activate-users (permission_required otherwise). Activating changes the account in every organization, so IAM allows it only from the default organization (default_organization_required); to remove a user from one organization use `iam users access revoke`.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -1800,7 +1803,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "iam users create",
     "family": "iam",
     "summary": "Create an IAM user.",
-    "details": "Requires --email or --user-name; omit --password to let the user set their own via activation mail.",
+    "details": "Requires --email or --user-name; omit --password to let the user set their own via activation mail. --no-send-mail: do not send the activation mail to a brand-new account (it can be sent later). --no-notify-user: do not notify an existing account that is added to the organization. The two flags send sendMail:false / notifyUser:false and win over the same keys in --body/--file; --dry-run shows them. Your role in the root project needs blocks-iam::iam::create-users (permission_required otherwise). An email that is already a member of the organization is refused with user_already_member and nothing changes: look the user up with `iam users exists` and change their roles with `iam users access grant`.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -1809,6 +1812,8 @@ export const commandCatalog: readonly CommandEntry[] = [
       "file",
       "first-name",
       "last-name",
+      "no-notify-user",
+      "no-send-mail",
       "organization-id",
       "password",
       "permissions",
@@ -1822,6 +1827,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "iam",
     "summary": "Disable an IAM user account, suspending their access.",
     "positional": "<userId>",
+    "details": "Your role in the root project needs blocks-iam::iam::deactivate-users (permission_required otherwise). Deactivating changes the account in every organization, so IAM allows it only from the default organization (default_organization_required); to remove a user from one organization use `iam users access revoke`.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -1876,6 +1882,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "iam",
     "summary": "Update an existing IAM user's profile fields (sparse patch: omitted fields are kept). Roles/permissions/MFA belong to 'iam users access grant' and the MFA commands.",
     "positional": "<id>",
+    "details": "Your role in the root project needs blocks-iam::iam::update-user-profiles (permission_required otherwise).",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -2795,7 +2802,7 @@ export const commandCatalog: readonly CommandEntry[] = [
   {
     "name": "logic proxy list",
     "family": "logic",
-    "summary": "List Proxies from blocks-logic /logic/v4/Proxies.",
+    "summary": "List Proxies from Blocks OS (Logic area) /logic/v4/Proxies.",
     "details": "GETs /logic/v4/Proxies with Search, optional IsActive (--active/--inactive), Page (0-based, default 0), PageSize (1-200, default 20). Returns the API response verbatim (items + totalCount). Read-only.",
     "scope": "project",
     "mutating": false,
@@ -2890,7 +2897,7 @@ export const commandCatalog: readonly CommandEntry[] = [
   {
     "name": "logic scheduler create",
     "family": "logic",
-    "summary": "Create a cron-triggered webhook schedule in blocks-logic.",
+    "summary": "Create a cron-triggered webhook schedule in Blocks OS (Logic area).",
     "details": "Requires --name, --cron (5-field), --url (absolute), or supply the full body via --file. Optional --method (default POST), repeatable --header key=value, --payload, --signing-secret (sent, never echoed), --description, --start-date, --end-date. POSTs Scheduler/CreateSchedule. Reports {itemId,name,cronExpression,isActive:true}. Mutating unless --dry-run.",
     "scope": "project",
     "mutating": true,
@@ -2922,7 +2929,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "logic scheduler list",
     "family": "logic",
     "summary": "List logic schedules from Scheduler/GetSchedules.",
-    "details": "POSTs {Search, PageNumber (0-based), PageSize (default 10)} to GetSchedules and returns the response with signingSecret fields stripped. Read-only.",
+    "details": "POSTs {SearchKey (--search, or \"\" when omitted), PageNumber (0-based), PageSize (default 10)} to GetSchedules and returns the response with signingSecret fields stripped. Read-only.",
     "scope": "project",
     "mutating": false,
     "flags": [
@@ -3085,6 +3092,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "mail",
     "summary": "Delete a mail configuration.",
     "positional": "<configurationId>",
+    "details": "Before the prompt, reads how many templates still name the configuration (blocks-os::mail::gets) and names a nonzero count in the prompt; the output gains templateCount. The count only informs and never blocks the delete; when it cannot be read the delete runs as before. --dry-run stays offline. Needs blocks-os::mail::delete.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -3119,15 +3127,18 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "mail config list",
     "family": "mail",
     "summary": "List SMTP/inbound mail configurations for the selected project.",
+    "details": "--organization-id <id> lists that IAM organization's configurations plus the Default organization's, which every organization shares; --organization-id default lists the Default organization's only; omitted lists every configuration. Organization ids come from `blocks iam organizations list`. Needs blocks-os::mail::gets.",
     "scope": "project",
     "mutating": false,
-    "flags": []
+    "flags": [
+      "organization-id"
+    ]
   },
   {
     "name": "mail config save",
     "family": "mail",
     "summary": "Create or update an SMTP / inbound mail server configuration.",
-    "details": "Upsert: omit --configuration-id to create; pass it to update. --provider takes amazon-ses, zoho or office365-smtp (or the raw number); --security-mode takes legacy, none, starttls or ssl-on-connect. office365-smtp is outbound-only OAuth: pass --entra-tenant-id (the Microsoft Entra tenant, not the Blocks one), --client-id, --client-secret and --mailbox-address, and no --account-password; the server fixes host, port and TLS. The client secret goes to Blocks Secrets and is never returned; omit it on an update to keep the stored one. Provider and direction cannot change on an existing configuration. --account-password and --client-secret are redacted from dry-run output.",
+    "details": "Upsert: omit --configuration-id to create; pass it to update. --provider takes amazon-ses, zoho or office365-smtp (or the raw number); --security-mode takes legacy, none, starttls or ssl-on-connect. office365-smtp is outbound-only OAuth: pass --entra-tenant-id (the Microsoft Entra tenant, not the Blocks one), --client-id, --client-secret and --mailbox-address, and no --account-password; the server fixes host, port and TLS. The client secret goes to Blocks Secrets and is never returned; omit it on an update to keep the stored one. Provider and direction cannot change on an existing configuration. --account-password and --client-secret are redacted from dry-run output. --organization-id puts a new configuration in that IAM organization; omitted, it goes to the Default organization. An update keeps its organization: leave the flag out (the server refuses a different one). --organization-default (or --organization-default=false) sets or clears the organization's default outbound configuration; omitted, the stored mark is kept. It is refused on an inbound configuration (inbound_organization_default) before anything is sent. Organization ids come from `blocks iam organizations list`. Needs blocks-os::mail::save.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -3143,10 +3154,24 @@ export const commandCatalog: readonly CommandEntry[] = [
       "inbound",
       "mailbox-address",
       "name",
+      "organization-default",
+      "organization-id",
       "port",
       "sender-address",
       "sender-name",
       "sender-username"
+    ]
+  },
+  {
+    "name": "mail config usage",
+    "family": "mail",
+    "summary": "Show how many mail templates name a mail configuration.",
+    "positional": "<configurationId>",
+    "details": "Pass the id as an argument or with --id. Prints `<N> template(s) use mail configuration '<id>'.`; --json prints the server response {isSuccess, templateCount}. An unknown id fails with mail_configuration_not_found. Counts templates across all organizations. Read-only. Needs blocks-os::mail::gets.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "id"
     ]
   },
   {
@@ -3266,11 +3291,13 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "mail template list",
     "family": "mail",
     "summary": "List mail templates, optionally filtered by configuration.",
+    "details": "--organization-id <id> lists that IAM organization's templates; omitted (or default), the server lists the Default organization's templates only. Organization ids come from `blocks iam organizations list`. Needs blocks-os::mail-template::gets.",
     "scope": "project",
     "mutating": false,
     "flags": [
       "configuration-id",
       "language",
+      "organization-id",
       "page-number",
       "page-size",
       "search",
@@ -3282,7 +3309,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "mail template save",
     "family": "mail",
     "summary": "Create or update a mail template for one language.",
-    "details": "Upsert: omit --item-id to create; pass it to update.",
+    "details": "Upsert: omit --item-id to create; pass it to update. --organization-id puts a new template in that IAM organization; omitted, it goes to the Default organization. An update keeps its organization (the server refuses a different one). Organization ids come from `blocks iam organizations list`. Needs blocks-os::mail-template::save.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -3295,6 +3322,7 @@ export const commandCatalog: readonly CommandEntry[] = [
       "json-content",
       "language",
       "name",
+      "organization-id",
       "subject",
       "template-body"
     ]
@@ -3402,7 +3430,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "mfa totp enable",
     "family": "mfa",
     "summary": "Composed enrollment: totp setup -> (scan the printed QR/secret, enter the code -- interactively prompted if --code is omitted) -> totp...",
-    "details": "Composed enrollment: totp setup -> (scan the printed QR/secret, enter the code -- interactively prompted if --code is omitted) -> totp verify-setup -> method set --mfa-type <n> -> backup-codes generate. One sitting, one confirmation. Non-interactive callers must pass --code or receive interactive_input_required. --mfa-type is required and not defaulted: pass IAM UserMfaType 1 for TOTP (the same value plain mfa method set expects).",
+    "details": "Composed enrollment: totp setup -> (scan the printed QR/secret, enter the code -- interactively prompted if --code is omitted) -> totp verify-setup -> method set --mfa-type <n> -> backup-codes generate. One sitting, one confirmation. Non-interactive callers must pass --code or receive interactive_input_required. --mfa-type is required and not defaulted: pass IAM UserMfaType 1 for TOTP (the same value plain mfa method set expects). Stops with totp_unavailable when IAM cannot read the TOTP secret store; retry later.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -3414,6 +3442,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "mfa totp setup",
     "family": "mfa",
     "summary": "Start TOTP enrollment for the impersonated user.",
+    "details": "Fails with totp_unavailable when IAM cannot read the TOTP secret store; retry later.",
     "scope": "project",
     "mutating": false,
     "flags": []
@@ -3423,6 +3452,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "mfa",
     "summary": "Confirm TOTP enrollment.",
     "positional": "<code>",
+    "details": "May fail with totp_unavailable when IAM cannot read the TOTP secret store; retry later.",
     "scope": "project",
     "mutating": false,
     "flags": [
@@ -3434,7 +3464,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "mfa",
     "summary": "Verify an OTP or step-up challenge.",
     "positional": "<mfaId> <code>",
-    "details": "--auth-type is the UserMfaType that issued it.",
+    "details": "--auth-type is the UserMfaType that issued it. Fails with totp_unavailable when IAM cannot read the TOTP secret store; retry later.",
     "scope": "project",
     "mutating": false,
     "flags": [
@@ -3449,7 +3479,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "new",
     "summary": "Create a Vite React starter app that talks to Blocks exclusively through @seliseblocks/client (a single createBlocksClient() instance) using the...",
     "positional": "<name>",
-    "details": "Create a Vite React starter app that talks to Blocks exclusively through @seliseblocks/client (a single createBlocksClient() instance) using the SDK hosted IdP flow: blocksClient.auth.idp.redirectToProvider() on login click and blocksClient.auth.idp.callback() on /login/callback. Includes route guards, auto-refresh through auth.oidc.refreshToken(), live auth/iam/localization SDK examples, a Profile landing page, environment config, and safe .gitignore defaults. Uses the selected project (see 'use') unless --x-blocks-key overrides it. --app-domain and --client-id are resolved from the project when omitted: if the project has one domain it's used automatically, otherwise you're prompted to choose; the OIDC client is picked from a list of the project's existing clients, or you can create a minimal one (display name + redirect URI, active, registered as a Blocks OIDC identity provider) on the spot, or skip and register one later from the portal or 'auth oidc-clients save'. Non-interactive callers must provide --app-domain and --client-id or receive interactive_input_required. When a client id resolves, the command checks AuthController and may enable OIDC login. In non-interactive runs, pass --yes only after approving that possible tenant mutation; failure stops before scaffold files are written. --dry-run only reads: it prints the plan (target directory and whether it exists, the AuthController fields that would change, the OIDC client, the selection and blocks.json updates) and writes no files and changes nothing on the tenant. --client-id must be one of the project's OIDC clients, otherwise oidc_client_not_found. If --blocks-api-url is omitted, it is derived from the app domain: https://blocksapi.<registrable-domain> (for example, app domain https://dqrsf.slsblx.com uses https://blocksapi.slsblx.com). Pass a different Data/IAM/Localization/OS gateway URL explicitly only if your project uses a non-default one. --oidc-url defaults to https://iam.seliseblocks.com.",
+    "details": "Create a Vite React starter app that talks to Blocks exclusively through @seliseblocks/client (a single createBlocksClient() instance) using the SDK hosted IdP flow: blocksClient.auth.idp.redirectToProvider() on login click and blocksClient.auth.idp.callback() on /login/callback. Includes route guards (signed in only when IAM's auth/me answers 2xx with claims; any other answer or a network error means signed out, and a refused callback shows its error instead of navigating), auto-refresh through auth.oidc.refreshToken(), live auth/iam/localization SDK examples, a Profile landing page, environment config, and safe .gitignore defaults. Uses the selected project (see 'use') unless --x-blocks-key overrides it. --app-domain and --client-id are resolved from the project when omitted: if the project has one domain it's used automatically, otherwise you're prompted to choose; the OIDC client is picked from a list of the project's existing clients, or you can create a minimal one (display name + redirect URI, active, registered as a Blocks OIDC identity provider) on the spot, or skip and register one later from the portal or 'auth oidc-clients save'. Non-interactive callers must provide --app-domain and --client-id or receive interactive_input_required. When a client id resolves, the command checks AuthController and may enable OIDC login. In non-interactive runs, pass --yes only after approving that possible tenant mutation; failure stops before scaffold files are written. --dry-run only reads: it prints the plan (target directory and whether it exists, the AuthController fields that would change, the OIDC client, the selection and blocks.json updates) and writes no files and changes nothing on the tenant. --client-id must be one of the project's OIDC clients, otherwise oidc_client_not_found. If --blocks-api-url is omitted, it is derived from the app domain: https://blocksapi.<registrable-domain> (for example, app domain https://dqrsf.slsblx.com uses https://blocksapi.slsblx.com). Pass a different Data/IAM/Localization/OS gateway URL explicitly only if your project uses a non-default one. --oidc-url defaults to https://iam.seliseblocks.com.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -3554,7 +3584,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "notifier notify",
     "family": "notifier",
     "summary": "Push a notification to specific users/roles, or everyone matching a subscription filter.",
-    "details": "Target with at least one of --user-ids/--roles/--organization-ids/--subscription-filters, and pass the content as --denormalized-payload; both are checked before sending. --configuration-name is the `name` of one of the project's notification configurations (`blocks notification list`); when omitted and the project has exactly one, that one is used (the dry-run says so), otherwise the command asks for it. connectionId/responseKey/responseValue, which the service requires but a server-side send has no use for, default to server/notification/notification. Needs blocks-logic::notifier::send on your role (401 otherwise: permission_required). blocks-logic resolves configurations in the root project for the CLI's project session, so a project's own configuration fails with notify_impersonation_unsupported until that is fixed server-side; send from the app with the SDK meanwhile. Errors: notify_target_required, notify_payload_required, notification_configuration_required, notification_configuration_not_found, notify_impersonation_unsupported, permission_required.",
+    "details": "Target with at least one of --user-ids/--roles/--organization-ids/--subscription-filters, and pass the content as --denormalized-payload; both are checked before sending. --configuration-name is the `name` of one of the project's notification configurations (`blocks notification list`); when omitted and the project has exactly one, that one is used (the dry-run says so), otherwise the command asks for it. connectionId/responseKey/responseValue, which the service requires but a server-side send has no use for, default to server/notification/notification. Needs blocks-logic::notifier::send on your role (401 otherwise: permission_required). Blocks OS (Logic area) resolves configurations in the root project for the CLI's project session, so a project's own configuration fails with notify_impersonation_unsupported until that is fixed server-side; send from the app with the SDK meanwhile. Errors: notify_target_required, notify_payload_required, notification_configuration_required, notification_configuration_not_found, notify_impersonation_unsupported, permission_required.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -4108,7 +4138,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "storage",
     "summary": "Read one storage backend configuration by name.",
     "positional": "<name>",
-    "details": "Each secret shows only a status (connectionStringStatus, secretKeyStatus, accessKeyStatus, passwordStatus, sftpSecretKeyStatus: none|active|locked|archived|missing|unavailable); blocks-os never returns a secret value. A missing or archived secret needs the configuration deleted and created again.",
+    "details": "Each secret shows only a status (connectionStringStatus, secretKeyStatus, accessKeyStatus, passwordStatus, sftpSecretKeyStatus: none|active|locked|archived|missing|unavailable); Blocks OS (Os area) never returns a secret value. A missing or archived secret needs the configuration deleted and created again.",
     "scope": "project",
     "mutating": false,
     "flags": [
@@ -4119,7 +4149,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "storage config list",
     "family": "storage",
     "summary": "List storage backend configurations.",
-    "details": "Each secret shows only a status (connectionStringStatus, secretKeyStatus, accessKeyStatus, passwordStatus, sftpSecretKeyStatus: none|active|locked|archived|missing|unavailable); blocks-os never returns a secret value. A missing or archived secret needs the configuration deleted and created again.",
+    "details": "Each secret shows only a status (connectionStringStatus, secretKeyStatus, accessKeyStatus, passwordStatus, sftpSecretKeyStatus: none|active|locked|archived|missing|unavailable); Blocks OS (Os area) never returns a secret value. A missing or archived secret needs the configuration deleted and created again.",
     "scope": "project",
     "mutating": false,
     "flags": []
@@ -4128,7 +4158,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "storage config save",
     "family": "storage",
     "summary": "Upsert: omit --item-id to create; pass --update to update.",
-    "details": "Credentials are sent on create only (blocks-os keeps them in SecretStore; a create whose --name is taken is refused). Once a configuration exists (by --item-id with --update) only the upload settings change: --upload-url-expiry-seconds, --download-url-expiry-seconds, --max-file-size-bytes (max 50 MB) and --upload-completion-required-for. Those four are carried from the stored record, since the server resets any left out. Provider and credential flags are refused on an existing configuration because the server would drop them.",
+    "details": "Credentials are sent on create only (the Blocks OS Os area keeps them in SecretStore; a create whose --name is taken is refused). Once a configuration exists (by --item-id with --update) only the upload settings change: --upload-url-expiry-seconds, --download-url-expiry-seconds, --max-file-size-bytes (max 50 MB) and --upload-completion-required-for. Those four are carried from the stored record, since the server resets any left out. Provider and credential flags are refused on an existing configuration because the server would drop them.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -4158,7 +4188,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "use",
     "summary": "Pin the selected project tenant to this workspace's blocks.json and the resolved account, then immediately impersonate it.",
     "positional": "<project-tenant-id>",
-    "details": "Writes the nearest blocks.json at or above the working directory (created here if there is none; never in the home directory). A workspace's pin wins over the account selection, so sessions in other project directories keep their own project. If a different project was selected, stops that impersonation first to reclaim a fresh account refresh token before starting the new one.",
+    "details": "Writes the nearest blocks.json at or above the working directory (created here if there is none; never in the home directory). A workspace's pin wins over the account selection, so sessions in other project directories keep their own project. If a different project was selected, stops that impersonation first to reclaim a fresh account refresh token before starting the new one. If the new project cannot be started (unknown, root or unshared tenant), restarts the previous project's session, keeps it selected and fails with project_switch_failed; if that restart fails too, clears the selection and fails with project_not_selected, so later project-scoped commands stop instead of running with account tokens.",
     "scope": "local",
     "mutating": false,
     "flags": []
