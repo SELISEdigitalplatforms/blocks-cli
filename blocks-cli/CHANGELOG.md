@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
-The version is set when this ships: the next unpublished minor (0.12.0 unless
-another release takes it first), because `iam users create` and the mail
-commands gain flags.
+Behaviour changes to note before upgrading: `data validation save` now sends
+`evaluationVersion: 3` by default (pass `--evaluation-version 0` for the legacy
+behaviour), several IAM/MFA refusals now return documented failure codes
+instead of a raw `Blocks API 4xx` line, and `iam users access grant` refuses an
+empty parsed list. See **Changed** below.
 
 ### Added
 
