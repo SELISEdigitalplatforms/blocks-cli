@@ -125,7 +125,7 @@ Logic (runtime only -- authoring/deploying functions and configuring proxies is 
 - `blocks.logic.functions.url(target, path?)`, `blocks.logic.proxy.url(slug, path?)`
 - `blocks.logic.proxy.request(slug, { method, path, query, body })` / `.requestRaw(...)`
 - Function errors `{ code, message, fix, requestId }` throw `BlocksFunctionError` (extends `BlocksApiError`; `code`, `fix`, `requestId`); other non-2xx and proxy refusals (`PROXY_GATEWAY_*`) throw `BlocksApiError`.
-- Function authoring types (type-only): `import type { FnHandler, FnMiddleware, FnContext, InitHooks } from "@seliseblocks/client/functions"`.
+- Function authoring types (`FnHandler`, `FnMiddleware`, `FnContext`, `InitHooks`, ...) are global in the platform editor and build (no import line); this package no longer has a `/functions` subpath.
 
 HTTP fallback:
 

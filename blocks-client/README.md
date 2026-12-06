@@ -159,20 +159,9 @@ and `body` work as usual. Any other non-2xx, and proxy refusals (`PROXY_GATEWAY_
 `invokeRaw()` returns the unread `Response` for streaming handlers. Creating, saving and deploying functions
 and configuring proxies is CLI work (`blocks logic function|proxy *`).
 
-Writing a function? Its types ship type-only under a subpath:
-
-```ts
-import type { FnHandler } from "@seliseblocks/client/functions";
-
-const hello: FnHandler = async (input, ctx) => {
-  ctx.log.info("called", { path: ctx.request.path });
-  return { hello: ctx.user?.sub ?? "guest", region: ctx.config.REGION };
-};
-export default hello;
-```
-
-Also `FnMiddleware`, `InitHooks`, `FnContext` (`ctx.db`, `ctx.cache`, `ctx.queue`, `ctx.schedule`, `ctx.channels`,
-`ctx.blocks`, ...) and `FnErrorBody`.
+Writing a function? The author types (`FnHandler`, `FnContext`, `FnMiddleware`, `InitHooks`, ...) are built into the
+platform editor and build as global types, so this package no longer ships them and a function needs no import line.
+`ctx.blocks` is a ready client of this package.
 
 ## Common Runtime Calls
 

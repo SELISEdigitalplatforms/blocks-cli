@@ -11,10 +11,12 @@ repository's git log.
 ### Breaking
 
 - Functions follow the new tenant function contract (blocks-functions).
-  - `@seliseblocks/client/functions` has new types: `FnHandler`, `FnContext`, `FnMiddleware`, `InitHooks`,
-    `FnErrorBody`, ... The old sandbox types (`FunctionHandler`, `FunctionInput`, `FunctionContext`,
-    `FunctionHttpResponse`, `ctx.env`, `ctx.context`) are gone. Handlers now use `ctx.config`, `ctx.db`,
-    `ctx.cache`, `ctx.queue`, `ctx.schedule`, `ctx.channels` and `ctx.blocks`.
+  - The `@seliseblocks/client/functions` subpath is removed. The function author types (`FnHandler`, `FnContext`,
+    `FnMiddleware`, `InitHooks`, `FnUser`, ...) are global types of the platform editor and build: no import line.
+    An old `import type ... from "@seliseblocks/client/functions"` line in a workspace still builds. The old sandbox
+    types (`FunctionHandler`, `FunctionInput`, `FunctionContext`, `FunctionHttpResponse`, `ctx.env`, `ctx.context`)
+    are gone. Handlers use `ctx.config`, `ctx.db`, `ctx.cache`, `ctx.queue`, `ctx.schedule`, `ctx.channels` and
+    `ctx.blocks`.
   - `blocks.logic.functions` calls `/api/fn/{functionId|route path}` and always gets a synchronous answer.
     Removed: the 202 + poll-token flow, `waitForResult`, `getResult`, `getRun`, `respondAsync`, `waitSeconds`,
     the `kind: "answered" | "accepted"` result and `BlocksFunctionRunError`

@@ -28,10 +28,6 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./functions": {
-      "types": "./dist/functions.d.ts",
-      "import": "./dist/functions.js"
-    },
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -48,7 +44,7 @@
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "npm run clean && tsc -p tsconfig.json",
-    "lint": "tsc -p tsconfig.json --noEmit && tsc -p test/types/tsconfig.json",
+    "lint": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test test/*.test.mjs",
     "prepack": "npm run build",
     "prepublishOnly": "npm test"
