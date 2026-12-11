@@ -2,9 +2,53 @@
 
 ## Unreleased
 
-The version is set when this ships: the next unpublished minor (0.12.0 unless
-another release takes it first), because `iam users create` and the mail
-commands gain flags.
+The version is set when this ships: the next unpublished minor (0.13.0; 0.12.0 is
+published), because the `logic function` family is replaced.
+
+### Breaking
+
+- **`blocks logic function *` now drives the Blocks OS Function App.** The old per-function
+  sandbox API (`/logic/v4/Functions/*`) is gone from Blocks OS, so every old command
+  (`get`, `update`, `save`, `test`, `versions`, `source`, `build`, `run`, `replay`,
+  `cancel`, `audit`, and the old flags of `list`, `create`, `delete`, `deploy`, `export`,
+  `runs`, `logs`, `limits`, `url`) failed. The family now has 56 commands over the
+  project's TypeScript workspace (Blocks OS, `/logic/v4/functionapp/*`) and the Function
+  service (`/api/fn/manage/*`, `x-blocks-key` = the project):
+  - code: `files`, `pull`, `push`, `diff`, `commit`, `history`, `drop`, `merge`,
+    `conflicts`, `revert`, `export`, `import`, `create`, `delete`, `settings`, `set`,
+    `list`; access: `access show|roles|users|grant|revoke`;
+  - deploy: `deploy` (commits the draft, builds, waits, records the live commit in Blocks
+    OS), `rollback`, `deploys list|get|cancel|wait`;
+  - app: `status`, `limits`, `pause`/`resume` (`<id>` or `--all`), `switches`,
+    `config list|set|unset|status`, `secrets list|allow|remove`, `rules`, `types`;
+  - monitor: `runs list|get|logs`, `logs`, `stats [--daily]`,
+    `events list|get|replay|delete|clear`;
+  - calls: `invoke`, `url`, `send-action`, `run-schedule`.
+  Errors carry the service's `FN_*` code, message and fix (`FN_DEPLOY_IN_PROGRESS` names
+  the running deploy, `FN_DEPLOY_RATE_LIMIT`, `FN_CONFLICT`, `FN_MERGE_CONFLICT`,
+  `FN_TOO_LARGE`, `FN_PERMISSION_MISSING`, ...); a network failure is `network_error`.
+- **`blocks pull` writes `logic/functions.json` from the live commit** (`GET
+  functionapp/functions`: id, name, visibility, triggers, routes, access).
+
+### Added (functions)
+
+- `push` sends only what differs, in batches of 200 changes / 2 MiB, refuses files that
+  changed on the server and here since the last `pull` (`FN_CONFLICT`, `--force`
+  overwrites) and files over 512 KiB (`FN_TOO_LARGE`, nothing sent), and names the
+  applied / not applied files when a batch fails. `pull` keeps local edits and records
+  hashes in `.blocks-sync.json`.
+- `create` and `set --visibility private` create the function's IAM permission
+  (`fn::<id>::<8 random>`, group `fn`, no roles) as the console does; `access grant|revoke`
+  give a role the right to call it.
+- `invoke` calls `/api/fn/<id|route>` as the selected project (or `--anonymous`), prints
+  the function's status, safe headers, body and request id; caller headers can never set
+  `Authorization`, cookies, `x-blocks-key`, `x-fn-*` or `proxy-*`.
+- `types` writes the SDK declaration files the platform serves (no copy in the CLI).
+- `blocksRequest` gains a Function-service auth mode (project as `x-blocks-key`), raw text /
+  bytes answers, and `blocksRawRequest`; `npm run verify:endpoints` also checks the
+  `/api/fn/manage/*` calls against blocks-functions and reads every controller of a file.
+
+## 0.12.0
 
 ### Added
 

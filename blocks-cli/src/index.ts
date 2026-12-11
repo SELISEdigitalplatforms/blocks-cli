@@ -142,19 +142,13 @@ import { logicProxyExecutions } from "./commands/logic/proxy/executions.js";
 import { logicProxyExecution } from "./commands/logic/proxy/execution.js";
 import { logicProxyOverview } from "./commands/logic/proxy/overview.js";
 import { logicProxyOpenApiPreview } from "./commands/logic/proxy/openapi-preview.js";
-import { logicFunctionList } from "./commands/logic/function/list.js";
-import { logicFunctionGet } from "./commands/logic/function/get.js";
-import { logicFunctionCreate } from "./commands/logic/function/create.js";
-import { logicFunctionUpdate } from "./commands/logic/function/update.js";
-import { logicFunctionSave } from "./commands/logic/function/save.js";
-import { logicFunctionExport } from "./commands/logic/function/export.js";
-import { logicFunctionDelete } from "./commands/logic/function/delete.js";
-import { logicFunctionTest } from "./commands/logic/function/test.js";
-import { logicFunctionDeploy } from "./commands/logic/function/deploy.js";
-import { logicFunctionAudit, logicFunctionLimits, logicFunctionSource, logicFunctionVersions } from "./commands/logic/function/versions.js";
-import { logicFunctionBuild } from "./commands/logic/function/build.js";
-import { logicFunctionCancel, logicFunctionLogs, logicFunctionReplay, logicFunctionRun, logicFunctionRuns } from "./commands/logic/function/runs.js";
-import { logicFunctionUrl } from "./commands/logic/function/url.js";
+import { logicFunctionConfigList, logicFunctionConfigSet, logicFunctionConfigStatus, logicFunctionConfigUnset, logicFunctionLimits, logicFunctionPause, logicFunctionResume, logicFunctionSecretsAllow, logicFunctionSecretsList, logicFunctionSecretsRemove, logicFunctionStatus, logicFunctionSwitches } from "./commands/logic/function/app.js";
+import { logicFunctionAccessGrant, logicFunctionAccessRevoke, logicFunctionAccessRoles, logicFunctionAccessShow, logicFunctionAccessUsers, logicFunctionCreate, logicFunctionDelete, logicFunctionList, logicFunctionSet, logicFunctionSettings } from "./commands/logic/function/code.js";
+import { logicFunctionDeploy, logicFunctionDeploysCancel, logicFunctionDeploysGet, logicFunctionDeploysList, logicFunctionDeploysWait, logicFunctionRollback } from "./commands/logic/function/deploy.js";
+import { logicFunctionInvoke, logicFunctionRules, logicFunctionRunSchedule, logicFunctionSendAction, logicFunctionTypes, logicFunctionUrl } from "./commands/logic/function/invoke.js";
+import { logicFunctionEventsClear, logicFunctionEventsDelete, logicFunctionEventsGet, logicFunctionEventsList, logicFunctionEventsReplay, logicFunctionLogs, logicFunctionRunsGet, logicFunctionRunsList, logicFunctionRunsLogs, logicFunctionStats } from "./commands/logic/function/monitor.js";
+import { logicFunctionExport, logicFunctionImport } from "./commands/logic/function/transfer.js";
+import { logicFunctionCommit, logicFunctionConflicts, logicFunctionDiff, logicFunctionDrop, logicFunctionFiles, logicFunctionHistory, logicFunctionMerge, logicFunctionPull, logicFunctionPush, logicFunctionRevert } from "./commands/logic/function/workspace.js";
 import { logicSchedulerCreate } from "./commands/logic/scheduler/create.js";
 import { logicSchedulerUpdate } from "./commands/logic/scheduler/update.js";
 import { logicSchedulerDelete } from "./commands/logic/scheduler/delete.js";
@@ -585,26 +579,62 @@ const commands: Partial<Record<string, CommandHandler>> = {
   "logic:proxy:execution": logicProxyExecution,
   "logic:proxy:overview": logicProxyOverview,
   "logic:proxy:openapi-preview": logicProxyOpenApiPreview,
-  "logic:function:list": logicFunctionList,
-  "logic:function:get": logicFunctionGet,
-  "logic:function:create": logicFunctionCreate,
-  "logic:function:update": logicFunctionUpdate,
-  "logic:function:save": logicFunctionSave,
+  "logic:function:files": logicFunctionFiles,
+  "logic:function:pull": logicFunctionPull,
+  "logic:function:push": logicFunctionPush,
+  "logic:function:diff": logicFunctionDiff,
+  "logic:function:commit": logicFunctionCommit,
+  "logic:function:history": logicFunctionHistory,
+  "logic:function:drop": logicFunctionDrop,
+  "logic:function:merge": logicFunctionMerge,
+  "logic:function:conflicts": logicFunctionConflicts,
+  "logic:function:revert": logicFunctionRevert,
   "logic:function:export": logicFunctionExport,
+  "logic:function:import": logicFunctionImport,
+  "logic:function:create": logicFunctionCreate,
   "logic:function:delete": logicFunctionDelete,
-  "logic:function:test": logicFunctionTest,
+  "logic:function:settings": logicFunctionSettings,
+  "logic:function:set": logicFunctionSet,
+  "logic:function:list": logicFunctionList,
+  "logic:function:access:show": logicFunctionAccessShow,
+  "logic:function:access:roles": logicFunctionAccessRoles,
+  "logic:function:access:users": logicFunctionAccessUsers,
+  "logic:function:access:grant": logicFunctionAccessGrant,
+  "logic:function:access:revoke": logicFunctionAccessRevoke,
   "logic:function:deploy": logicFunctionDeploy,
-  "logic:function:versions": logicFunctionVersions,
-  "logic:function:source": logicFunctionSource,
-  "logic:function:build": logicFunctionBuild,
-  "logic:function:runs": logicFunctionRuns,
-  "logic:function:run": logicFunctionRun,
-  "logic:function:logs": logicFunctionLogs,
-  "logic:function:replay": logicFunctionReplay,
-  "logic:function:cancel": logicFunctionCancel,
-  "logic:function:audit": logicFunctionAudit,
+  "logic:function:rollback": logicFunctionRollback,
+  "logic:function:deploys:list": logicFunctionDeploysList,
+  "logic:function:deploys:get": logicFunctionDeploysGet,
+  "logic:function:deploys:cancel": logicFunctionDeploysCancel,
+  "logic:function:deploys:wait": logicFunctionDeploysWait,
+  "logic:function:status": logicFunctionStatus,
   "logic:function:limits": logicFunctionLimits,
+  "logic:function:pause": logicFunctionPause,
+  "logic:function:resume": logicFunctionResume,
+  "logic:function:switches": logicFunctionSwitches,
+  "logic:function:config:list": logicFunctionConfigList,
+  "logic:function:config:set": logicFunctionConfigSet,
+  "logic:function:config:unset": logicFunctionConfigUnset,
+  "logic:function:config:status": logicFunctionConfigStatus,
+  "logic:function:secrets:list": logicFunctionSecretsList,
+  "logic:function:secrets:allow": logicFunctionSecretsAllow,
+  "logic:function:secrets:remove": logicFunctionSecretsRemove,
+  "logic:function:runs:list": logicFunctionRunsList,
+  "logic:function:runs:get": logicFunctionRunsGet,
+  "logic:function:runs:logs": logicFunctionRunsLogs,
+  "logic:function:logs": logicFunctionLogs,
+  "logic:function:stats": logicFunctionStats,
+  "logic:function:events:list": logicFunctionEventsList,
+  "logic:function:events:get": logicFunctionEventsGet,
+  "logic:function:events:replay": logicFunctionEventsReplay,
+  "logic:function:events:delete": logicFunctionEventsDelete,
+  "logic:function:events:clear": logicFunctionEventsClear,
+  "logic:function:invoke": logicFunctionInvoke,
   "logic:function:url": logicFunctionUrl,
+  "logic:function:send-action": logicFunctionSendAction,
+  "logic:function:run-schedule": logicFunctionRunSchedule,
+  "logic:function:types": logicFunctionTypes,
+  "logic:function:rules": logicFunctionRules,
   "logic:scheduler:create": logicSchedulerCreate,
   "logic:scheduler:update": logicSchedulerUpdate,
   "logic:scheduler:delete": logicSchedulerDelete,
@@ -1708,64 +1738,69 @@ Logic (the Blocks OS Logic area):
     Routes an OpenAPI document would produce. Read-only; send the chosen ones as
     routes via create/update --file.
 
-  blocks logic function list [--search <s>] [--status draft|live|paused]
-                             [--sort name|updated] [--page <n>] [--page-size <n>] [--json]
-    Function summaries (never source). --page is 0-based.
+  Functions (Blocks OS Function App; one TypeScript workspace per project, git-like
+  drafts and commits, one deploy for all functions). Reads need
+  blocks-logic::function::read, changes blocks-logic::function::manage.
 
-  blocks logic function get <function-id> [--json]
-    The saved working copy: source, trigger, variables, output actions.
+  blocks logic function pull [--dir <d>] [--commit <id>|--live] [--force] [--json]
+  blocks logic function push [--dir <d>] [--delete-missing] [--commit] [--message <m>]
+                             [--force] [--dry-run] [--yes] [--json]
+    Draft <-> local folder (default functions-app/). push sends only what
+    differs, in batches (200 changes / 2 MiB), refuses files changed on the
+    server and here since the pull (FN_CONFLICT) unless --force. Files: at most
+    512 KiB each, 3 folders under functions/ and middleware/.
 
-  blocks logic function create --name <n> [--description <d>]
-                               [--template minimal|httpecho|fetchtransform|reusedconnection]
-                               [--dry-run] [--yes] [--json]
-    New Draft function seeded from a starter template.
+  blocks logic function files | diff [--from <c>] [--to <c|draft>] [--path <p>] [--summary]
+  blocks logic function commit [--message <m>] [--yes]
+  blocks logic function history [--path <p>] [--page <n>] [--page-size <n>]
+  blocks logic function drop [--path <p>] [--yes]       Drop draft changes.
+  blocks logic function merge [--yes]                   Merge the newest commit into the draft.
+  blocks logic function conflicts <path>                Sides of a merge conflict.
+  blocks logic function revert <commit-id> [--message <m>] [--yes]
+  blocks logic function export [--version draft|live|<commit>] [--out <f.zip>] [--force]
+  blocks logic function import <f.zip> [--conflicts mine|incoming|both]
+                               [--remove-only-here] [--yes]   Review only without --yes.
 
-  blocks logic function update <function-id> [--name <n>] [--description <d>]
-                               [--dry-run] [--yes] [--json]
-    Rename or re-describe.
+  blocks logic function create <id> [--name <n>] [--visibility private|public]
+                               [--folder <a/b>] [--route "GET /path"]... [--yes]
+    functions/<id>.ts + .blocks/functions/<id>.json. Private (default) also
+    creates the IAM permission fn::<id>::<8 random> with no roles.
+  blocks logic function set <id> [--name] [--visibility] [--triggers http,action,websocket]
+        [--route "M /p"]... [--clear-routes] [--tags a,b] [--actions a,b]
+        [--skip-middleware a,b] [--rate-limit <n>|default] [--body-limit <n>|default]
+        [--invalid-token refuse|anonymous] [--allow-impersonated-token[=false]]
+        [--access-resource <res>] [--yes]
+  blocks logic function settings <id> | delete <id> [--yes] | list [--draft]
+  blocks logic function access show|roles|users <id> [--organization-id <o>]
+  blocks logic function access grant|revoke <id> --role <slug> [--organization-id <o>] [--yes]
 
-  blocks logic function export <function-id> --dir <path> [--force] [--json]
-    Write index.js, package.json, package-lock.json and function.json locally.
+  blocks logic function deploy [--commit <id>] [--message <m>] [--no-wait]
+                               [--timeout <s>] [--yes] [--json]
+    Commits the draft when it changed, builds, waits, then records the live
+    commit in Blocks OS. One deploy per project (409 FN_DEPLOY_IN_PROGRESS);
+    builds per hour are capped (429 FN_DEPLOY_RATE_LIMIT).
+  blocks logic function rollback [--no-wait] [--yes]
+  blocks logic function deploys list | get <id> [--log] | cancel <id> [--yes] | wait <id>
 
-  blocks logic function save <function-id> [--dir <path>] [--index-file <f>]
-        [--package-file <f>] [--lock-file <f>|--no-lock] [--config-file <f>]
-        [--http-methods GET,POST] [--auth public|token] [--roles a,b] [--permissions a,b]
-        [--response-mode async|sync] [--http-enabled[=false]] [--workflow-enabled[=false]]
-        [--requests-per-minute <n>|default] [--allow-install-scripts[=false]]
-        [--var KEY=VALUE]... [--unset-var A,B] [--dry-run] [--yes] [--json]
-    Save the working copy (read-merge-write). Not live until deploy.
+  blocks logic function status | limits | rules | types [--out <dir>]
+  blocks logic function pause|resume <id> | --all [--yes]
+  blocks logic function switches [--websockets on|off] [--workflow-step on|off] [--yes]
+  blocks logic function config list | set <key> <value> | unset <key> | status --names a --secrets b
+  blocks logic function secrets list | allow <name> | remove <name>
 
-  blocks logic function test <function-id> [--input '<json>'|--input-file <f>]
-                             [--rebuild] [--wait-timeout <s>] [--json]
-    Run the saved code once (builds first if needed). Real side effects; no deploy.
+  blocks logic function runs list [--function <id>] [--status ok|error] [--from] [--to] [--limit]
+  blocks logic function runs get <request-id> | runs logs <request-id> [--after <seq>]
+  blocks logic function logs [--function] [--level info|warn|error] [--kind log|call|app]
+                             [--search <text>] [--from] [--to] [--before <cursor>] [--limit]
+  blocks logic function stats [--function <id>] [--from] [--to] [--daily]
+  blocks logic function events list [--status failed|...] [--function] [--page] [--page-size]
+  blocks logic function events get|replay|delete <event-id> | events clear [--yes]
 
-  blocks logic function deploy <function-id> [--note <text>] [--rebuild]
-                               [--build-id <id>] [--no-wait] [--timeout <s>]
-                               [--dry-run] [--yes] [--json]
-    Ship the saved code as a new live version; waits for a running build.
-
-  blocks logic function url <function-id> [--path <sub/path>] [--json]
-    Public invoke URL plus the methods, auth and response mode callers get.
-
-  blocks logic function versions <function-id> [--page <n>] [--page-size <n>] [--json]
-  blocks logic function source <function-id> <version-id> [--json]
-  blocks logic function build <build-id> [--json]
-    Deployed versions, a version's source, one image build and its log.
-
-  blocks logic function runs [<function-id>] [--status <s>] [--invoked-by <t>]
-                             [--search <run-id-prefix>] [--from <ISO>] [--to <ISO>]
-                             [--page <n>] [--page-size <n>] [--json]
-  blocks logic function run <run-id> [--json]
-  blocks logic function logs <run-id> [--page <n>] [--page-size <n>] [--json]
-    Run history, one run in full, and its log lines.
-
-  blocks logic function replay <run-id> [--dry-run] [--yes] [--json]
-  blocks logic function cancel <run-id> [--dry-run] [--yes] [--json]
-    Re-run a past run's input on the live version / stop a queued or running run.
-
-  blocks logic function audit <function-id> [--page <n>] [--page-size <n>] [--json]
-  blocks logic function limits [--json]
-    Who changed what and when / the fixed per-run resource profile.
+  blocks logic function invoke <id|route/path> [--method POST] [--path <p>] [--data '<json>']
+        [--data-file <f>] [--query k=v]... [--header k=v]... [--anonymous] [--json]
+  blocks logic function url <id|route/path> [--path <p>]
+  blocks logic function send-action <id> --action <name> [--payload '<json>'] [--yes]
+  blocks logic function run-schedule <id> [--index <n>] [--yes]
 
   blocks logic scheduler create --name <n> --cron <expr> --url <url>
                                 [--method <verb>] [--header k=v]... [--payload <s>]

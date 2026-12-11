@@ -9,6 +9,14 @@ type RequestOptions = {
   accountName?: string;
   apiUrl?: string;
   body?: unknown;
+  /**
+   * The Function service (`/api/fn/...`, served by the cluster Gateway, not by an ASP.NET area): `x-blocks-key` is
+   * the project itself (the only tenant source there), never the root tenant. `"project"` adds the impersonated
+   * project token as `Authorization: Bearer`; `"anonymous"` sends the project key alone (public functions).
+   */
+  functionAuth?: "project" | "anonymous";
+  /** Extra request headers, set before the auth headers (which always win). */
+  headers?: Record<string, string>;
   impersonatedProjectAuth?: boolean;
   method?: string;
   // Uses the impersonated project session when a project is currently
@@ -18,9 +26,55 @@ type RequestOptions = {
   preferImpersonatedProjectAuth?: boolean;
   projectTenantId?: string;
   query?: Record<string, string | number | boolean | string[] | undefined>;
+  /**
+   * `"text"`: the answer body as text, unparsed (a lockfile that must keep its bytes). `"bytes"`: the body as bytes
+   * (a zip). Non-2xx answers still throw `BlocksApiError` with the parsed body.
+   */
+  responseType?: "text" | "bytes";
 };
 
+/** The whole answer of `blocksRawRequest`: status, headers and body text. It never throws on a non-2xx status. */
+export type BlocksRawAnswer = { status: number; statusText: string; headers: Headers; text: string };
+
 export async function blocksRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await sendBlocksRequest(path, options);
+
+  if (options.responseType === "bytes" && response.ok) {
+    return new Uint8Array(await response.arrayBuffer()) as T;
+  }
+
+  const text = await response.text();
+  if (options.responseType === "text" && response.ok) return text as T;
+  const data = parseJson(text);
+
+  if (!response.ok) {
+    const detail = errorDetail(data);
+    // Same message as ever; the status and the redacted body ride along so a command can
+    // map a documented error code (errors.ts) without parsing this text.
+    throw new BlocksApiError(`Blocks API ${response.status} ${response.statusText}${detail}`, response.status, redactSecrets(data));
+  }
+
+  if (typeof data === "string" && looksLikeHtml(data)) {
+    throw new Error(`Blocks API returned HTML for ${path.split("?")[0]}. Check the command endpoint path.`);
+  }
+
+  if (!options.acceptFailureEnvelope && isFailureEnvelope(data)) {
+    throw new Error(`Blocks API returned an unsuccessful response${errorDetail(data)}`);
+  }
+
+  return data as T;
+}
+
+/**
+ * Same request as `blocksRequest`, but returns the answer as it came (status, headers, text) and never throws on a
+ * non-2xx status: for calling a function, whose own status and headers are the result.
+ */
+export async function blocksRawRequest(path: string, options: RequestOptions = {}): Promise<BlocksRawAnswer> {
+  const response = await sendBlocksRequest(path, options);
+  return { status: response.status, statusText: response.statusText, headers: response.headers, text: await response.text() };
+}
+
+async function sendBlocksRequest(path: string, options: RequestOptions): Promise<Response> {
   const config = await readConfig();
   const { name: accountName, profile } = await resolveAccountProfile(config, options.accountName);
   const baseUrl = options.apiUrl ?? profile.apiUrl;
@@ -43,7 +97,16 @@ export async function blocksRequest<T>(path: string, options: RequestOptions = {
   if (options.body !== undefined && !isFormData) baseHeaders["Content-Type"] = "application/json";
 
   const send = async (forceRefresh: boolean): Promise<Response> => {
-    const headers: Record<string, string> = { ...baseHeaders };
+    const headers: Record<string, string> = { ...baseHeaders, ...callerHeaders(options.headers) };
+
+    if (options.functionAuth) {
+      if (!options.projectTenantId) throw new Error("functionAuth needs projectTenantId.");
+      headers["x-blocks-key"] = options.projectTenantId;
+      if (options.functionAuth === "project") {
+        const project = await getImpersonatedProjectSession(accountName, options.projectTenantId, { forceRefresh });
+        headers.Authorization = `Bearer ${project.accessToken}`;
+      }
+    }
 
     if (options.accountAuth) {
       const account = await getAccountSession(accountName, { forceRefresh });
@@ -87,7 +150,7 @@ export async function blocksRequest<T>(path: string, options: RequestOptions = {
   const method = options.method ?? (options.body === undefined ? "GET" : "POST");
 
   let response = await send(false);
-  if (response.status === 401 && (options.accountAuth || options.impersonatedProjectAuth || options.preferImpersonatedProjectAuth)) {
+  if (response.status === 401 && (options.accountAuth || options.impersonatedProjectAuth || options.preferImpersonatedProjectAuth || options.functionAuth === "project")) {
     // The locally cached expiry said the token was still good, but the server
     // rejected it anyway (early revocation, clock skew, forced logout server-side).
     // Force one refresh-and-retry before giving up -- this is what actually
@@ -101,25 +164,18 @@ export async function blocksRequest<T>(path: string, options: RequestOptions = {
     response = await send(false);
   }
 
-  const text = await response.text();
-  const data = parseJson(text);
+  return response;
+}
 
-  if (!response.ok) {
-    const detail = errorDetail(data);
-    // Same message as ever; the status and the redacted body ride along so a command can
-    // map a documented error code (errors.ts) without parsing this text.
-    throw new BlocksApiError(`Blocks API ${response.status} ${response.statusText}${detail}`, response.status, redactSecrets(data));
+/** Caller headers never carry credentials or the tenant: those come only from the session below. */
+const RESERVED_HEADERS = new Set(["authorization", "cookie", "x-blocks-key", "host"]);
+
+function callerHeaders(headers: Record<string, string> | undefined): Record<string, string> {
+  const safe: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    if (!RESERVED_HEADERS.has(name.toLowerCase())) safe[name] = value;
   }
-
-  if (typeof data === "string" && looksLikeHtml(data)) {
-    throw new Error(`Blocks API returned HTML for ${url.pathname}. Check the command endpoint path.`);
-  }
-
-  if (!options.acceptFailureEnvelope && isFailureEnvelope(data)) {
-    throw new Error(`Blocks API returned an unsuccessful response${errorDetail(data)}`);
-  }
-
-  return data as T;
+  return safe;
 }
 
 function buildUrl(baseUrl: string, path: string): URL {

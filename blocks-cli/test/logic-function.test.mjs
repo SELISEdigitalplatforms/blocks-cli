@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawn } from "node:child_process";
@@ -10,8 +11,13 @@ const repoRoot = resolve(import.meta.dirname, "..");
 const bin = join(repoRoot, "bin", "run.js");
 process.env.BLOCKS_NO_UPDATE_CHECK = "1";
 
+const PROJECT = "target-project";
+const ROOT_TENANT = "alpha-root";
+const CHANGES_PATH = "/workspace/changes";
+const sha = (text) => createHash("sha256").update(text, "utf8").digest("hex");
+
 async function makeWorkspace() {
-  const base = await mkdtemp(join(tmpdir(), "blocks-logic-function-"));
+  const base = await mkdtemp(join(tmpdir(), "blocks-fn-app-"));
   const cwd = join(base, "workspace");
   const configDir = join(base, "config");
   await mkdir(cwd, { recursive: true });
@@ -26,19 +32,18 @@ async function writeProjectAuth(configDir, apiUrl) {
     createdAt: "2026-01-01T00:00:00.000Z",
     oidcUrl: "https://iam.example.test",
     osUrl: apiUrl,
-    rootTenantId: "alpha-root",
+    rootTenantId: ROOT_TENANT,
     scope: "openid profile offline_access",
     updatedAt: "2026-01-01T00:00:00.000Z",
-    selectedProject: { tenantId: "target-project" }
+    selectedProject: { tenantId: PROJECT }
   };
   await writeFile(join(configDir, "config.json"), `${JSON.stringify({ activeAccount: "alpha", accounts: { alpha: profile } }, null, 2)}\n`);
   await writeFile(join(configDir, "tokens.json"), `${JSON.stringify({
-    accounts: { alpha: { projects: { "target-project": { accessToken: "alpha-target-token", expiresAt: new Date(Date.now() + 3_600_000).toISOString() } } } }
+    accounts: { alpha: { accountTenant: ROOT_TENANT, projects: { [PROJECT]: { accessToken: "alpha-target-token", expiresAt: new Date(Date.now() + 3_600_000).toISOString() } } } }
   }, null, 2)}\n`);
 }
 
-// Strict flags: a flag the catalog doesn't know fails the command, so every test
-// here also proves the catalog lists what each command actually reads.
+// Strict flags: a flag the catalog does not know fails the command, so each test also proves the catalog.
 function testEnv(configDir) {
   return { ...process.env, BLOCKS_CONFIG_DIR: configDir, BLOCKS_SECRET_STORE: "file", BLOCKS_OPEN_BROWSER: "0", BLOCKS_STRICT_FLAGS: "1" };
 }
@@ -58,276 +63,442 @@ function run(args, { cwd, env }) {
   });
 }
 
-const ctx = (url) => ["--account", "alpha", "--project", "target-project", "--api-url", url, "--json"];
+const ctx = (url) => ["--account", "alpha", "--project", PROJECT, "--api-url", url, "--json"];
 
-function storedFunction() {
+const OS = "/logic/v4/functionapp";
+const DEPLOY_ID = "d0123456789abcdef0123";
+const LIB_FILE = "lib/index.ts";
+const ORDERS_FILE = "functions/orders.ts";
+const ORDERS_SETTINGS = ".blocks/functions/orders.json";
+const APP_DIR = "functions-app";
+const JSON_TYPE = "application/json";
+
+const START_FILES = {
+  [ORDERS_FILE]: "const handler: FnHandler = async () => ({ ok: true });\nexport default handler;\n",
+  [ORDERS_SETTINGS]: "{\n  \"visibility\": \"private\",\n  \"triggers\": [\"http\"],\n  \"access\": { \"resource\": \"fn::orders::abcd1234\" }\n}\n",
+  [LIB_FILE]: "export const x = 1;\n"
+};
+
+/** One answer of the fake server: JSON (default) or raw text, with optional headers. */
+const answer = (status, body, headers = {}) => ({ status, body, headers });
+const noContent = () => ({ status: 204, raw: "" });
+
+function fileView(state) {
+  return Object.entries(state.files).map(([path, content]) => {
+    let status = "modified";
+    if (state.base[path] === undefined) status = "added";
+    else if (state.base[path] === content) status = "unchanged";
+    return { path, hash: sha(content), size: Buffer.byteLength(content), status };
+  });
+}
+
+function applyOps(state, ops) {
+  for (const op of ops) {
+    if (op.op === "put") state.files[op.path] = op.content;
+    if (op.op === "delete") delete state.files[op.path];
+  }
+  state.version += 1;
+}
+
+function changes(state, options, call) {
+  if (call.body.expectedVersion !== state.version) return answer(409, { code: "FN_CONFLICT", message: "The draft changed." });
+  const sent = state.requests.filter((r) => r.path === `${OS}${CHANGES_PATH}`).length;
+  if (options.failChangesAfter !== undefined && sent > options.failChangesAfter) return answer(503, { code: "FN_UNAVAILABLE", message: "Try again." });
+  applyOps(state, call.body.ops);
+  return answer(200, { version: state.version, findings: [] });
+}
+
+function commit(state, call) {
+  state.commits += 1;
+  state.head = `c${state.commits}`;
+  state.base = { ...state.files };
+  state.version += 1;
+  return answer(200, { committed: true, commit: { id: state.head, message: call.body.message, createdAt: "2026-12-11T00:00:00Z", fileCount: 3 }, conflicts: [], version: state.version });
+}
+
+function putSettings(state, body) {
+  if (body.pausedFunctions) state.settings.pausedFunctions = body.pausedFunctions;
+  if (body.secretNames) state.settings.secretNames = body.secretNames;
+  if (body.webSocketsEnabled !== undefined) state.settings.webSocketsEnabled = body.webSocketsEnabled;
+  state.settings.version += 1;
+  return answer(200, state.settings);
+}
+
+function createPermission(state, options, body) {
+  state.permissionTries += 1;
+  if (state.permissionTries <= (options.permissionTaken ?? 0)) return answer(200, { isSuccess: false, errors: { resource: "Resource_Already_Exists" } });
+  state.permission = body;
+  return answer(200, { isSuccess: true, itemId: "perm-new" });
+}
+
+function startDeploy(state, options, body) {
+  if (options.deployRefusal) return answer(options.deployRefusal.status, options.deployRefusal.body);
+  state.deploys[DEPLOY_ID] = { deployId: DEPLOY_ID, tenantId: PROJECT, kind: "deploy", commitId: body.commitId, buildId: "b1", status: "queued", stage: "queued", createdAt: "x", updatedAt: "x", warnings: [] };
+  return answer(202, { deployId: DEPLOY_ID });
+}
+
+function pollDeploy(state, options) {
+  const record = state.deploys[DEPLOY_ID];
+  state.deployPolls += 1;
+  if (state.deployPolls === 1) record.status = "running";
+  else if (options.deployFails) Object.assign(record, { status: "failed", stage: "done", error: { code: "FN_DEPLOY_BUILD_FAILED", message: "Type check failed in functions/orders.ts.", fix: "Fix the type errors and deploy again." } });
+  else Object.assign(record, { status: "succeeded", stage: "done", nodeVersion: "24.1.0", buildLog: "build ok" });
+  return answer(200, record);
+}
+
+function workspaceFile(state, call) {
+  const path = call.query.path;
+  if (state.files[path] === undefined) return answer(404, { code: "FN_NOT_FOUND", message: "No such file." });
+  return answer(200, { path, hash: sha(state.files[path]), content: state.files[path] });
+}
+
+/** The fake OS Function App (/logic/v4/functionapp) + Function service (/api/fn) + the IAM calls, by route. */
+function routes(state, options) {
   return {
-    id: "fn-1",
-    name: "orders",
-    description: "Order lookups",
-    status: "Live",
-    isDirty: false,
-    indexJs: "export default async function handler(input, ctx) { return { ok: true }; }\n",
-    packageJson: "{\"name\":\"function\",\"type\":\"module\"}",
-    lockJson: null,
-    allowInstallScripts: false,
-    limits: { cpuMillicores: 100, memoryMb: 128, timeoutSeconds: 30, concurrency: 10, requestsPerMinute: 120, requestsPerDay: null },
-    retry: { attempts: 2, backoff: "Fixed", initialDelaySeconds: 5, maxDelaySeconds: 300 },
-    trigger: {
-      httpEnabled: true,
-      httpMethod: "Post",
-      httpMethods: ["POST"],
-      authMode: "Token",
-      roles: ["admin"],
-      permissions: [],
-      roleMatch: "Any",
-      permissionMatch: "Any",
-      combine: "Or",
-      workflowEnabled: true,
-      responseMode: "sync"
+    [`GET ${OS}/workspace`]: () => answer(200, { baseCommitId: state.head, headCommitId: state.head, version: state.version, behind: false, files: fileView(state), conflicts: [] }),
+    [`GET ${OS}/workspace/file`]: (call) => workspaceFile(state, call),
+    [`POST ${OS}/workspace/changes`]: (call) => changes(state, options, call),
+    [`POST ${OS}/workspace/commit`]: (call) => commit(state, call),
+    [`GET ${OS}/settings`]: () => answer(200, state.settings),
+    [`PUT ${OS}/settings`]: (call) => putSettings(state, call.body),
+    [`POST ${OS}/live`]: (call) => {
+      state.live = call.body;
+      state.settings.deployedCommitId = call.body.commitId;
+      return answer(200, state.settings);
     },
-    outputActions: [{ id: "oa-1", kind: "ExternalHttp", enabled: true, url: "https://hooks.example.test/x", method: "POST", headers: { Authorization: "Bearer {{secret.s1}}" }, timeoutSeconds: 30 }],
-    variables: [{ key: "REGION", value: "eu" }, { key: "OLD", value: "x" }],
-    activeVersionId: "v-3",
-    activeVersionNumber: 3,
-    lastVersionNumber: 3
+    [`GET ${OS}/functions/orders/access`]: () => answer(200, { resource: "fn::orders::abcd1234", organizationId: "default", registered: true, archived: false, permissionId: "perm-1", rolesWithAccess: [] }),
+    "POST /iam/v4/iam/permissions/create": (call) => createPermission(state, options, call.body),
+    "POST /iam/v4/iam/roles/assign-permissions": (call) => {
+      state.assign = call.body;
+      return answer(200, { isSuccess: true });
+    },
+    "POST /api/fn/manage/deploys": (call) => startDeploy(state, options, call.body),
+    [`GET /api/fn/manage/deploys/${DEPLOY_ID}`]: () => pollDeploy(state, options),
+    [`GET /api/fn/manage/deploys/${DEPLOY_ID}/lockfile`]: () => ({ status: 200, raw: "{\n  \"lockfileVersion\": 3\n}\n", headers: { "content-type": `${JSON_TYPE}; charset=utf-8` } }),
+    "POST /api/fn/manage/pause": noContent,
+    "POST /api/fn/manage/resume": noContent,
+    "GET /api/fn/manage/status": () => answer(200, { tenantId: PROJECT, state: "running", pods: { desired: 1, ready: 1 }, plan: { plan: "free", maxPods: 1 } }),
+    "GET /api/fn/manage/runs": () => answer(200, { runs: [{ requestId: "r1", functionId: "orders", status: "error" }], retentionDays: 7 }),
+    "POST /api/fn/manage/events/ev-1/replay": noContent,
+    "POST /api/fn/manage/events/ev-2/replay": () => answer(409, { code: "FN_EVENT_NOT_REPLAYABLE", message: "This event's input was not kept.", fix: "Send the work again from its source.", requestId: "q-9" }),
+    "GET /api/fn/manage/sdk-types": () => answer(200, { version: "v1", files: { "functions.d.ts": "declare type FnHandler = any;\n", "globals.d.ts": "export {};\n", "../evil.d.ts": "x" } }),
+    "POST /api/fn/orders": (call) => answer(200, { ok: true, got: call.body }, { "x-request-id": "req-42", "set-cookie": "session=secret" }),
+    "POST /api/fn/private-one": () => answer(403, { code: "FN_FORBIDDEN", message: "Your role cannot call this function.", fix: "Ask for a role that holds fn::private-one::x.", requestId: "req-43" })
   };
 }
 
-/** Fake blocks-logic FunctionsController for the management actions the CLI calls. */
-async function startServer({ buildPollsBeforeSuccess = 2, deleteBlocked = false } = {}) {
-  const state = { requests: [], fn: storedFunction(), buildPolls: 0 };
+async function startServer(options = {}) {
+  const state = {
+    requests: [],
+    files: { ...START_FILES },
+    base: { ...START_FILES },
+    version: 3,
+    head: "c1",
+    commits: 1,
+    deploys: {},
+    deployPolls: 0,
+    settings: { tenantId: PROJECT, version: 1, config: { REGION: "eu" }, secretNames: [], pausedFunctions: [], deployedCommitId: "c0", previousCommitId: null, webSocketsEnabled: true, workflowStepEnabled: true },
+    permissionTries: 0
+  };
+  const table = routes(state, options);
   const server = createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const text = Buffer.concat(chunks).toString("utf8");
     const url = new URL(request.url, "http://127.0.0.1");
-    const body = text ? JSON.parse(text) : undefined;
-    state.requests.push({ method: request.method, path: url.pathname, body, query: Object.fromEntries(url.searchParams) });
-
-    let status = 200;
-    let result;
-    switch (`${request.method} ${url.pathname}`) {
-      case "POST /logic/v4/Functions/GetAll":
-        result = { data: [{ id: "fn-1", name: "orders", status: "Live" }], totalCount: 1 };
-        break;
-      case "GET /logic/v4/Functions/Get":
-        if (url.searchParams.get("functionId") !== "fn-1") {
-          status = 404;
-          result = { isSuccess: false, errors: { not_found: "function 'nope' was not found" } };
-        } else {
-          result = state.fn;
-        }
-        break;
-      case "POST /logic/v4/Functions/Save":
-        state.fn = { ...state.fn, ...body, id: "fn-1", isDirty: true };
-        result = state.fn;
-        break;
-      case "POST /logic/v4/Functions/Deploy":
-        if (body.buildId) {
-          result = { id: "v-4", number: 4, imageDigest: "sha256:abc", note: body.note ?? null };
-        } else {
-          status = 202;
-          result = { buildId: "b-1", status: "Building" };
-        }
-        break;
-      case "GET /logic/v4/Functions/GetBuild":
-        state.buildPolls += 1;
-        result = { id: "b-1", status: state.buildPolls > buildPollsBeforeSuccess ? "Succeeded" : "Building" };
-        break;
-      case "DELETE /logic/v4/Functions/Delete":
-        if (deleteBlocked && url.searchParams.get("force") !== "true") {
-          status = 400;
-          result = { isSuccess: false, errors: { invalid_request: "in use", deleteBlocked: "true", activeRuns: "0", workflows: "2" } };
-        } else {
-          result = { isSuccess: true };
-        }
-        break;
-      case "POST /logic/v4/Functions/Test":
-        status = 400;
-        result = { code: "FUNCTION_FORBIDDEN_CONTENT", message: "the execution envelope contains a forbidden key at 'body.password'; credentials must never reach a sandbox" };
-        break;
-      default:
-        status = 500;
-        result = { error: `unexpected ${request.method} ${url.pathname}` };
-    }
-    response.statusCode = status;
+    let body = text;
+    try { body = text ? JSON.parse(text) : undefined; } catch { /* a text body stays text */ }
+    const call = { method: request.method, path: url.pathname, body, query: Object.fromEntries(url.searchParams), headers: request.headers };
+    state.requests.push(call);
+    const handler = table[`${request.method} ${url.pathname}`];
+    const result = handler ? handler(call) : answer(404, { code: "FN_NOT_FOUND", message: `unexpected ${request.method} ${url.pathname}` });
+    response.statusCode = result.status;
     response.setHeader("connection", "close");
-    response.setHeader("content-type", "application/json");
-    response.end(JSON.stringify(result));
+    response.setHeader("content-type", JSON_TYPE);
+    for (const [name, value] of Object.entries(result.headers ?? {})) response.setHeader(name, value);
+    response.end(result.raw ?? JSON.stringify(result.body));
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address();
-  return {
-    state,
-    close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }),
-    url: `http://127.0.0.1:${port}`
-  };
+  return { state, url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => server.close(r)) };
 }
 
-const hits = (state, method, path) => state.requests.filter((r) => r.method === method && r.path === path);
+/** Runs `blocks logic function <args>` against a server, as the test project. */
+function fn(where, ...args) {
+  return run(["logic", "function", ...args, ...ctx(where.url)], { cwd: where.cwd, env: testEnv(where.configDir) });
+}
 
-test("function list posts the GetAll filter with the server's spellings", async () => {
+async function setup(options) {
   const { cwd, configDir } = await makeWorkspace();
-  const server = await startServer();
+  const server = await startServer(options);
+  await writeProjectAuth(configDir, server.url);
+  return { cwd, configDir, server, url: server.url };
+}
+
+const errorOf = (result) => JSON.parse(result.stderr);
+const appFile = (where, path) => join(where.cwd, APP_DIR, path);
+
+test("pull writes the draft and a sync record; push sends only what changed and commits", async () => {
+  const where = await setup();
+  const { server } = where;
   try {
-    await writeProjectAuth(configDir, server.url);
-    const result = await run(["logic", "function", "list", "--search", "ord", "--status", "live", "--sort", "name", "--page-size", "5", ...ctx(server.url)], { cwd, env: testEnv(configDir) });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout).data.map((fn) => fn.id), ["fn-1"]);
-    assert.deepEqual(hits(server.state, "POST", "/logic/v4/Functions/GetAll")[0].body, {
-      searchKey: "ord", status: "Live", sortBy: "Name", pageNumber: 0, pageSize: 5
-    });
-  } finally { await server.close(); }
+    const pulled = await fn(where, "pull");
+    assert.equal(pulled.status, 0, pulled.stderr);
+    assert.equal(await readFile(appFile(where, ORDERS_FILE), "utf8"), START_FILES[ORDERS_FILE]);
+    const sync = JSON.parse(await readFile(appFile(where, ".blocks-sync.json"), "utf8"));
+    assert.equal(sync.project, PROJECT);
+    assert.equal(sync.files[LIB_FILE], sha(START_FILES[LIB_FILE]));
+
+    // OS calls use the root key with the project token.
+    const osCall = server.state.requests.find((r) => r.path === `${OS}/workspace`);
+    assert.equal(osCall.headers["x-blocks-key"], ROOT_TENANT);
+    assert.equal(osCall.headers.authorization, "Bearer alpha-target-token");
+
+    await writeFile(appFile(where, LIB_FILE), "export const x = 2;\n");
+    await mkdir(appFile(where, "functions/billing"), { recursive: true });
+    await writeFile(appFile(where, "functions/billing/invoice.ts"), "export default (async () => 1) satisfies FnHandler;\n");
+    await writeFile(appFile(where, "README.md"), "not a workspace file\n");
+    await rm(appFile(where, ORDERS_SETTINGS));
+
+    const dry = await fn(where, "push", "--dry-run");
+    assert.equal(dry.status, 0, dry.stderr);
+    const plan = JSON.parse(dry.stdout);
+    assert.deepEqual(plan.put, ["functions/billing/invoice.ts", LIB_FILE]);
+    assert.deepEqual(plan.delete, [ORDERS_SETTINGS]);
+    assert.deepEqual(plan.ignored, ["README.md"]);
+    assert.equal(server.state.requests.filter((r) => r.path.endsWith(CHANGES_PATH)).length, 0, "dry run sends nothing");
+
+    const pushed = await fn(where, "push", "--commit", "--message", "billing", "--yes");
+    assert.equal(pushed.status, 0, pushed.stderr);
+    const out = JSON.parse(pushed.stdout);
+    assert.equal(out.pushed, true);
+    assert.equal(out.commit.id, "c2");
+    assert.equal(server.state.requests.find((r) => r.path.endsWith(CHANGES_PATH)).body.expectedVersion, 3);
+    assert.equal(server.state.files[LIB_FILE], "export const x = 2;\n");
+    assert.equal(server.state.files[ORDERS_SETTINGS], undefined);
+    assert.equal(server.state.requests.find((r) => r.path.endsWith("/workspace/commit")).body.message, "billing");
+
+    const again = await fn(where, "push", "--yes");
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal(JSON.parse(again.stdout).pushed, false, "nothing differs after a push");
+  } finally {
+    await server.close();
+  }
 });
 
-test("function save --dir merges source, function.json and flags over the stored function", async () => {
-  const { cwd, configDir } = await makeWorkspace();
-  const server = await startServer();
+test("push refuses a file changed on the server and here since the pull, and a file over 512 KiB", async () => {
+  const where = await setup();
+  const { server } = where;
   try {
-    await writeProjectAuth(configDir, server.url);
-    const dir = join(cwd, "fn");
-    await mkdir(dir);
-    await writeFile(join(dir, "index.js"), "export default async () => ({ v: 2 });\n");
-    await writeFile(join(dir, "package.json"), "{\"name\":\"function\",\"type\":\"module\"}\n");
-    await writeFile(join(dir, "function.json"), JSON.stringify({ trigger: { authMode: "Public" } }));
+    assert.equal((await fn(where, "pull")).status, 0);
+    server.state.files[LIB_FILE] = "export const x = 'theirs';\n";
+    await writeFile(appFile(where, LIB_FILE), "export const x = 'mine';\n");
+    const refused = await fn(where, "push", "--yes");
+    assert.equal(refused.status, 1);
+    assert.equal(errorOf(refused).code, "FN_CONFLICT");
+    assert.deepEqual(errorOf(refused).errors.conflicts, [LIB_FILE]);
+    assert.equal(server.state.files[LIB_FILE], "export const x = 'theirs';\n", "nothing overwritten");
 
-    const result = await run([
-      "logic", "function", "save", "fn-1", "--dir", dir,
-      "--http-methods", "get,post", "--var", "NEW=1", "--var", "REGION=us", "--unset-var", "OLD",
-      "--yes", ...ctx(server.url)
-    ], { cwd, env: testEnv(configDir) });
-    assert.equal(result.status, 0, result.stderr);
-
-    const sent = hits(server.state, "POST", "/logic/v4/Functions/Save")[0].body;
-    assert.equal(sent.functionId, "fn-1");
-    assert.equal(sent.indexJs, "export default async () => ({ v: 2 });\n");
-    assert.equal(sent.trigger.authMode, "Public", "function.json overrides the stored trigger field");
-    assert.deepEqual(sent.trigger.httpMethods, ["GET", "POST"]);
-    assert.deepEqual(sent.trigger.roles, ["admin"], "untouched trigger fields are carried over");
-    assert.equal(sent.trigger.responseMode, "sync");
-    assert.equal(sent.limits.requestsPerMinute, 120, "the tenant's rate limit survives a source-only save");
-    assert.equal("requestsPerDay" in sent.limits, false, "per-day is never sent back (the server refuses it)");
-    assert.deepEqual(sent.outputActions, storedFunction().outputActions);
-    assert.deepEqual(sent.variables, [{ key: "REGION", value: "us" }, { key: "NEW", value: "1" }]);
-  } finally { await server.close(); }
+    await writeFile(appFile(where, "lib/big.ts"), `export const s = "${"a".repeat(530_000)}";\n`);
+    const big = await fn(where, "push", "--force", "--yes");
+    assert.equal(big.status, 1);
+    assert.equal(errorOf(big).code, "FN_TOO_LARGE");
+    assert.equal(server.state.requests.filter((r) => r.path.endsWith(CHANGES_PATH)).length, 0);
+  } finally {
+    await server.close();
+  }
 });
 
-test("function save --dry-run redacts and sends nothing", async () => {
-  const { cwd, configDir } = await makeWorkspace();
-  const server = await startServer();
+test("a push that fails mid-way names what was applied", async () => {
+  const where = await setup({ failChangesAfter: 1 });
   try {
-    await writeProjectAuth(configDir, server.url);
-    const result = await run(["logic", "function", "save", "fn-1", "--requests-per-minute", "default", "--dry-run", ...ctx(server.url)], { cwd, env: testEnv(configDir) });
-    assert.equal(result.status, 0, result.stderr);
-    const plan = JSON.parse(result.stdout);
-    assert.equal(plan.dryRun, true);
-    assert.equal(plan.request.limits.requestsPerMinute, null);
-    assert.equal(hits(server.state, "POST", "/logic/v4/Functions/Save").length, 0);
-  } finally { await server.close(); }
+    assert.equal((await fn(where, "pull")).status, 0);
+    // 2.5 MB in five files of 500 KB: two batches (2 MiB cap).
+    for (let i = 0; i < 5; i += 1) await writeFile(appFile(where, `lib/part${i}.ts`), `export const p = "${"b".repeat(500_000)}";\n`);
+    const result = await fn(where, "push", "--yes");
+    assert.equal(result.status, 1);
+    const error = errorOf(result);
+    assert.equal(error.code, "FN_UNAVAILABLE");
+    assert.match(error.message, /Push stopped after 4 of 5/);
+    assert.equal(error.errors.applied.length, 4);
+    assert.deepEqual(error.errors.notApplied, ["lib/part4.ts"]);
+  } finally {
+    await where.server.close();
+  }
 });
 
-test("function deploy waits for a running build, then deploys exactly that build", async () => {
-  const { cwd, configDir } = await makeWorkspace();
-  const server = await startServer({ buildPollsBeforeSuccess: 1 });
+test("create makes a Private function with its IAM permission (a taken name picks a new suffix)", async () => {
+  const where = await setup({ permissionTaken: 1 });
+  const { state } = where.server;
   try {
-    await writeProjectAuth(configDir, server.url);
-    const result = await run(["logic", "function", "deploy", "fn-1", "--note", "v4", "--yes", ...ctx(server.url)], { cwd, env: testEnv(configDir) });
+    const result = await fn(where, "create", "ship-quote", "--folder", "shop", "--route", "POST /quotes", "--yes");
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(state.permissionTries, 2);
+    assert.match(state.permission.resource, /^fn::ship-quote::[a-z0-9]{8}$/);
+    assert.equal(state.permission.resourceGroup, "fn");
+    const settings = JSON.parse(state.files[".blocks/functions/ship-quote.json"]);
+    assert.deepEqual(settings, { visibility: "private", triggers: ["http"], routes: [{ method: "POST", path: "/quotes" }], access: { resource: state.permission.resource } });
+    assert.match(state.files["functions/shop/ship-quote.ts"], /FnHandler/);
+
+    assert.equal(errorOf(await fn(where, "create", "ship-quote", "--visibility", "public", "--yes")).code, "FN_CONFLICT");
+    assert.equal(errorOf(await fn(where, "create", "Ship_Quote", "--yes")).code, "FN_BAD_REQUEST");
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("set merges flags into the settings file; access grant gives a role the function's permission", async () => {
+  const where = await setup();
+  const { state } = where.server;
+  try {
+    const set = await fn(where, "set", "orders", "--triggers", "http,action", "--actions", "orders.created", "--rate-limit", "120", "--yes");
+    assert.equal(set.status, 0, set.stderr);
+    const settings = JSON.parse(state.files[ORDERS_SETTINGS]);
+    assert.deepEqual(settings.triggers, ["http", "action"]);
+    assert.equal(settings.rateLimitPerMinute, 120);
+    assert.equal(settings.access.resource, "fn::orders::abcd1234", "kept");
+
+    const grant = await fn(where, "access", "grant", "orders", "--role", "sales", "--yes");
+    assert.equal(grant.status, 0, grant.stderr);
+    assert.deepEqual(state.assign, { slug: "sales", addPermissions: ["perm-1"] });
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("deploy commits the draft, waits for the build, then records the live commit with the lockfile", async () => {
+  const where = await setup();
+  const { state } = where.server;
+  state.files[LIB_FILE] = "export const x = 3;\n";
+  try {
+    const result = await fn(where, "deploy", "--message", "v2", "--interval-ms", "200", "--yes");
     assert.equal(result.status, 0, result.stderr);
     const out = JSON.parse(result.stdout);
-    assert.equal(out.deployed, true);
-    assert.equal(out.version.number, 4);
-    const deploys = hits(server.state, "POST", "/logic/v4/Functions/Deploy").map((r) => r.body);
-    assert.deepEqual(deploys.map((d) => d.buildId), [undefined, "b-1"]);
-    assert.equal(server.state.buildPolls, 2);
-  } finally { await server.close(); }
+    assert.equal(out.status, "succeeded");
+    assert.equal(out.recordedInOs, true);
+    assert.equal(out.commitId, "c2");
+    const start = state.requests.find((r) => r.path === "/api/fn/manage/deploys");
+    assert.deepEqual(start.body, { commitId: "c2" });
+    // The Function service takes the project as x-blocks-key.
+    assert.equal(start.headers["x-blocks-key"], PROJECT);
+    assert.equal(start.headers.authorization, "Bearer alpha-target-token");
+    assert.deepEqual(state.live, { deployId: DEPLOY_ID, kind: "deploy", commitId: "c2", lockfile: "{\n  \"lockfileVersion\": 3\n}\n" });
+  } finally {
+    await where.server.close();
+  }
 });
 
-test("function deploy --no-wait returns the pending build", async () => {
-  const { cwd, configDir } = await makeWorkspace();
-  const server = await startServer();
+test("deploy refusals come back as plain FN_* codes", async () => {
+  const active = { deployId: "d999", kind: "deploy", status: "running", stage: "building", createdAt: "x" };
+  const busy = await setup({ deployRefusal: { status: 409, body: { code: "FN_DEPLOY_IN_PROGRESS", message: "A deploy is running.", fix: "Wait.", requestId: "q1", activeDeploy: active } } });
   try {
-    await writeProjectAuth(configDir, server.url);
-    const result = await run(["logic", "function", "deploy", "fn-1", "--no-wait", "--yes", ...ctx(server.url)], { cwd, env: testEnv(configDir) });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout), { deployed: false, buildId: "b-1", status: "Building" });
-    assert.equal(server.state.buildPolls, 0);
-  } finally { await server.close(); }
-});
-
-test("function delete surfaces FUNCTION_DELETE_BLOCKED; --force deletes", async () => {
-  const { cwd, configDir } = await makeWorkspace();
-  const server = await startServer({ deleteBlocked: true });
-  try {
-    await writeProjectAuth(configDir, server.url);
-    const blocked = await run(["logic", "function", "delete", "fn-1", "--yes", ...ctx(server.url)], { cwd, env: testEnv(configDir) });
-    assert.equal(blocked.status, 1);
-    const error = JSON.parse(blocked.stderr);
-    assert.equal(error.code, "FUNCTION_DELETE_BLOCKED");
-    assert.match(error.nextStep, /--force/);
-
-    const forced = await run(["logic", "function", "delete", "fn-1", "--force", "--yes", ...ctx(server.url)], { cwd, env: testEnv(configDir) });
-    assert.equal(forced.status, 0, forced.stderr);
-    assert.deepEqual(JSON.parse(forced.stdout), { functionId: "fn-1", deleted: true, force: true });
-  } finally { await server.close(); }
-});
-
-test("function get maps a 404 to FUNCTION_NOT_FOUND", async () => {
-  const { cwd, configDir } = await makeWorkspace();
-  const server = await startServer();
-  try {
-    await writeProjectAuth(configDir, server.url);
-    const result = await run(["logic", "function", "get", "nope", ...ctx(server.url)], { cwd, env: testEnv(configDir) });
+    const result = await fn(busy, "deploy", "--commit", "c1", "--yes");
     assert.equal(result.status, 1);
-    assert.equal(JSON.parse(result.stderr).code, "FUNCTION_NOT_FOUND");
-  } finally { await server.close(); }
-});
+    const error = errorOf(result);
+    assert.equal(error.code, "FN_DEPLOY_IN_PROGRESS");
+    assert.match(error.nextStep, /deploys wait d999/);
+    assert.equal(error.errors.activeDeploy.deployId, "d999");
+  } finally {
+    await busy.server.close();
+  }
 
-test("function test maps a refused credential to FUNCTION_FORBIDDEN_CONTENT", async () => {
-  const { cwd, configDir } = await makeWorkspace();
-  const server = await startServer();
+  const limited = await setup({ deployRefusal: { status: 429, body: { code: "FN_DEPLOY_RATE_LIMIT", message: "20 builds in the last hour.", fix: "", requestId: "q2" } } });
   try {
-    await writeProjectAuth(configDir, server.url);
-    const result = await run(["logic", "function", "test", "fn-1", "--input", "{\"password\":\"x\"}", ...ctx(server.url)], { cwd, env: testEnv(configDir) });
+    const error = errorOf(await fn(limited, "deploy", "--commit", "c1", "--yes"));
+    assert.equal(error.code, "FN_DEPLOY_RATE_LIMIT");
+    assert.match(error.nextStep, /builds for this hour/);
+  } finally {
+    await limited.server.close();
+  }
+
+  const failing = await setup({ deployFails: true });
+  try {
+    const result = await fn(failing, "deploy", "--commit", "c1", "--interval-ms", "200", "--yes");
     assert.equal(result.status, 1);
-    assert.equal(JSON.parse(result.stderr).code, "FUNCTION_FORBIDDEN_CONTENT");
-    assert.equal(hits(server.state, "POST", "/logic/v4/Functions/Test")[0].body.inputJson, "{\"password\":\"x\"}");
-  } finally { await server.close(); }
+    assert.equal(errorOf(result).code, "FN_DEPLOY_BUILD_FAILED");
+    assert.equal(failing.server.state.live, undefined, "a failed deploy is never recorded");
+  } finally {
+    await failing.server.close();
+  }
 });
 
-test("function export writes the save --dir layout and refuses to overwrite", async () => {
-  const { cwd, configDir } = await makeWorkspace();
-  const server = await startServer();
+test("invoke prints the function's answer without cookies; a refusal exits 1 with its code", async () => {
+  const where = await setup();
+  const { state } = where.server;
   try {
-    await writeProjectAuth(configDir, server.url);
-    const dir = join(cwd, "functions", "orders");
-    const first = await run(["logic", "function", "export", "fn-1", "--dir", dir, ...ctx(server.url)], { cwd, env: testEnv(configDir) });
-    assert.equal(first.status, 0, first.stderr);
-    assert.deepEqual(JSON.parse(first.stdout).files, ["index.js", "package.json", "function.json"]);
-    assert.equal(await readFile(join(dir, "index.js"), "utf8"), storedFunction().indexJs);
-    const config = JSON.parse(await readFile(join(dir, "function.json"), "utf8"));
-    assert.deepEqual(config.limits, { requestsPerMinute: 120 });
-    assert.equal(config.trigger.responseMode, "sync");
+    const ok = await fn(where, "invoke", "orders", "--data", "{\"id\":42}", "--query", "a=1", "--header", "x-trace=t");
+    assert.equal(ok.status, 0, ok.stderr);
+    const result = JSON.parse(ok.stdout);
+    assert.equal(result.status, 200);
+    assert.equal(result.requestId, "req-42");
+    assert.deepEqual(result.body, { ok: true, got: { id: 42 } });
+    assert.equal(result.headers["set-cookie"], undefined);
+    const call = state.requests.find((r) => r.path === "/api/fn/orders");
+    assert.equal(call.headers["x-blocks-key"], PROJECT);
+    assert.equal(call.headers["x-trace"], "t");
+    assert.equal(call.query.a, "1");
 
-    const again = await run(["logic", "function", "export", "fn-1", "--dir", dir, ...ctx(server.url)], { cwd, env: testEnv(configDir) });
-    assert.equal(again.status, 1);
-    assert.equal(JSON.parse(again.stderr).code, "function_dir_not_empty");
-  } finally { await server.close(); }
+    const anonymous = await fn(where, "invoke", "orders", "--anonymous");
+    assert.equal(anonymous.status, 0, anonymous.stderr);
+    assert.equal(state.requests.at(-1).headers.authorization, undefined);
+
+    const refused = await fn(where, "invoke", "private-one");
+    assert.equal(refused.status, 1);
+    assert.equal(errorOf(refused).code, "FN_FORBIDDEN");
+    assert.match(errorOf(refused).nextStep, /runs get req-43/);
+
+    assert.equal(errorOf(await fn(where, "invoke", "orders", "--header", "Authorization=x")).code, "FN_BAD_REQUEST");
+  } finally {
+    await where.server.close();
+  }
 });
 
-test("function url composes the public route and reports the trigger", async () => {
-  const { cwd, configDir } = await makeWorkspace();
-  const server = await startServer();
+test("pause one function edits pausedFunctions; --all pauses the app; events and runs map to the service", async () => {
+  const where = await setup();
+  const { state } = where.server;
   try {
-    await writeProjectAuth(configDir, server.url);
-    const result = await run(["logic", "function", "url", "fn-1", "--path", "/orders/42/", ...ctx(server.url)], { cwd, env: testEnv(configDir) });
-    assert.equal(result.status, 0, result.stderr);
-    const out = JSON.parse(result.stdout);
-    assert.equal(out.url, `${server.url}/logic/v4/fn/fn-1/orders/42`);
-    assert.equal(out.xBlocksKey, "target-project");
-    assert.deepEqual(out.methods, ["POST"]);
-    assert.equal(out.authMode, "Token");
-    assert.equal(out.responseMode, "sync");
-    assert.equal(out.deployed, true);
-  } finally { await server.close(); }
+    assert.equal((await fn(where, "pause", "orders", "--yes")).status, 0);
+    assert.deepEqual(state.settings.pausedFunctions, ["orders"]);
+    assert.equal((await fn(where, "pause", "--all", "--yes")).status, 0);
+    assert.ok(state.requests.some((r) => r.path === "/api/fn/manage/pause"));
+    assert.equal(errorOf(await fn(where, "resume", "--yes")).code, "missing_argument");
+
+    const runs = await fn(where, "runs", "list", "--function", "orders", "--status", "error", "--limit", "5");
+    assert.equal(runs.status, 0, runs.stderr);
+    assert.deepEqual(state.requests.at(-1).query, { functionId: "orders", status: "error", limit: "5" });
+
+    assert.equal((await fn(where, "events", "replay", "ev-1", "--yes")).status, 0);
+    const error = errorOf(await fn(where, "events", "replay", "ev-2", "--yes"));
+    assert.equal(error.code, "FN_EVENT_NOT_REPLAYABLE");
+    assert.equal(error.nextStep, "Send the work again from its source.");
+    assert.equal(error.errors.requestId, "q-9");
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("types writes only .d.ts files inside the folder; a secret-looking config key is refused", async () => {
+  const where = await setup();
+  try {
+    const types = await fn(where, "types");
+    assert.equal(types.status, 0, types.stderr);
+    const written = JSON.parse(types.stdout).written.map((path) => path.split(/[\\/]/).pop()).sort((a, b) => a.localeCompare(b));
+    assert.deepEqual(written, ["evil.d.ts", "functions.d.ts", "globals.d.ts"]);
+    assert.match(await readFile(appFile(where, ".blocks-types/functions.d.ts"), "utf8"), /FnHandler/);
+
+    const secret = await fn(where, "config", "set", "API_TOKEN", "abc", "--yes");
+    assert.equal(secret.status, 1);
+    assert.match(errorOf(secret).nextStep, /secrets allow/);
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("a network failure is a network_error, and unknown flags fail under strict mode", async () => {
+  const where = await setup();
+  await where.server.close();
+  const result = await fn(where, "status");
+  assert.equal(result.status, 1);
+  assert.equal(errorOf(result).code, "network_error");
+  assert.equal(errorOf(await fn(where, "files", "--bogus", "1")).code, "unknown_flag");
 });

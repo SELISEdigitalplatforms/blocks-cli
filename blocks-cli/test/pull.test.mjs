@@ -112,8 +112,8 @@ async function startServer({ failRelease = false } = {}) {
       case "POST /logic/v4/Scheduler/GetSchedules":
         result = { data: [{ itemId: "sch-1", webhook: { signingSecret: "sign" } }], isSuccess: true, totalCount: 1 };
         break;
-      case "POST /logic/v4/Functions/GetAll":
-        result = { data: [{ id: "fn-1", name: "orders", status: "Live", isDirty: false }], totalCount: 1 };
+      case "GET /logic/v4/functionapp/functions":
+        result = { commitId: "c1", functions: [{ id: "fn-1", name: "orders", visibility: "private" }] };
         break;
       default:
         status = 404;
@@ -188,7 +188,7 @@ test("pull writes a redacted, _meta-stamped snapshot for every service", async (
 
     const functions = await readJson(join(cwd, "blocks", "logic", "functions.json"));
     assert.deepEqual(functions.data.map((fn) => fn.id), ["fn-1"]);
-    assert.equal(server.requests.find((r) => r.path === "/logic/v4/Functions/GetAll").body.pageNumber, 0);
+    assert.ok(server.requests.some((r) => r.path === "/logic/v4/functionapp/functions"));
 
     const templates = await readJson(join(cwd, "blocks", "mail", "templates.json"));
     assert.deepEqual(templates.data, [{ name: "welcome" }]);

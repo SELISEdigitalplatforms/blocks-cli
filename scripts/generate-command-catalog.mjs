@@ -19,7 +19,9 @@ const check = process.argv.includes("--check");
 
 const GLOBAL_FLAGS = new Set(["json", "api-url", "account", "project", "dry-run", "yes"]);
 const FLAG_READERS =
-  /(?:stringFlag|booleanFlag|listFlag|integerFlag|optionalIntegerFlag|optionalBooleanFlag|jsonFlag)\s*\(\s*flags\s*,\s*"([^"]+)"/g;
+  /(?:stringFlag|booleanFlag|listFlag|integerFlag|optionalIntegerFlag|optionalBooleanFlag|jsonFlag|isoTime|boundedInteger|limitValue)\s*\(\s*flags\s*,\s*"([^"]+)"/g;
+// Repeatable flags (`--route "GET /a" --route "POST /b"`) are read off argv, since parseFlags keeps only the last.
+const REPEATED_READERS = /collectRepeated\s*\(\s*argv\s*,\s*"([^"]+)"/g;
 // A handful of commands read a flag straight off the parsed map instead of
 // through a helper (`flags["no-blob-type-header"] === true`). Those are real
 // flags, so they belong in the catalog too -- and since `blocks` now warns
@@ -47,10 +49,7 @@ const LIB_FLAG_HELPERS = [
   [/buildCreateBodyFromFlags\s*\(/, ["name", "cron", "url", "method", "header", "signing-secret", "payload", "description", "start-date", "end-date"]],
   [/buildUpdateOverrides\s*\(/, ["name", "description", "cron", "payload", "start-date", "end-date", "header", "url", "method", "signing-secret", "active", "inactive"]],
   [/parseSchedulerPaging\s*\(/, ["page", "page-size"]],
-  [/parseFunctionPaging\s*\(/, ["page", "page-size"]],
-  [/readSaveSources\s*\(/, ["dir", "index-file", "package-file", "lock-file", "no-lock", "config-file"]],
-  [/buildSaveBody\s*\(/, ["http-methods", "auth", "roles", "permissions", "response-mode", "http-enabled", "workflow-enabled", "requests-per-minute", "allow-install-scripts", "unset-var"]],
-  [/parseVariablePairs\s*\(/, "var"]
+  [/intervalMs\s*\(/, "interval-ms"]
 ];
 
 const indexSource = readFileSync(join(cliSrc, "index.ts"), "utf8");
@@ -111,6 +110,23 @@ function parseFile(file) {
   return parsed;
 }
 
+const TRAIT_PATTERNS = [
+  [/confirmMutation/, "mutating"],
+  [/preferImpersonatedProjectAuth/, "prefer"],
+  [/impersonatedProjectAuth|selectedProject\(/, "project"],
+  [/accountAuth|withAccountMode|getAccountSession/, "account"]
+];
+
+function addTraits(text, traits) {
+  for (const [pattern, trait] of TRAIT_PATTERNS) {
+    if (pattern.test(text)) traits.add(trait);
+  }
+}
+
+function addFlagNames(text, reader, flags) {
+  for (const match of text.matchAll(reader)) flags.add(match[1]);
+}
+
 function analyze(file, handler, seen = new Set()) {
   const key = `${file}#${handler}`;
   if (seen.has(key) || !existsSync(file)) return { flags: new Set(), traits: new Set() };
@@ -123,8 +139,7 @@ function analyze(file, handler, seen = new Set()) {
   if (!node) return { flags, traits };
 
   const text = node.getText();
-  for (const match of text.matchAll(FLAG_READERS)) flags.add(match[1]);
-  for (const match of text.matchAll(FLAG_INDEX_READERS)) flags.add(match[1]);
+  for (const reader of [FLAG_READERS, FLAG_INDEX_READERS, REPEATED_READERS]) addFlagNames(text, reader, flags);
   for (const [pattern, helperFlags] of LIB_FLAG_HELPERS) {
     if (!pattern.test(text)) continue;
     for (const flag of [helperFlags].flat()) flags.add(flag);
@@ -133,10 +148,7 @@ function analyze(file, handler, seen = new Set()) {
     flags.add("body");
     flags.add("file");
   }
-  if (/confirmMutation/.test(text)) traits.add("mutating");
-  if (/preferImpersonatedProjectAuth/.test(text)) traits.add("prefer");
-  if (/impersonatedProjectAuth|selectedProject\(/.test(text)) traits.add("project");
-  if (/accountAuth|withAccountMode|getAccountSession/.test(text)) traits.add("account");
+  addTraits(text, traits);
 
   const visit = (current) => {
     if (ts.isCallExpression(current) && ts.isIdentifier(current.expression)) {

@@ -672,26 +672,83 @@ fixed server-side — send from the app with `@seliseblocks/client` meanwhile.
 
 ## Logic: Functions
 
-Serverless Node 24 handlers on Blocks OS (Logic area), at `/logic/v4/Functions/*`. The lifecycle is **create → save (working copy) → test → deploy**; saving never changes what callers get, and trigger settings are snapshotted at deploy.
+All functions of a project are one TypeScript app (Blocks OS Function App). The code lives in a git-like workspace
+in Blocks OS: each user edits a **draft**, a **commit** saves it, a **deploy** builds every function of a commit at
+once. Reads need `blocks-logic::function::read`, changes `blocks-logic::function::manage`. Errors come back with
+`FN_*` codes, a plain message and `nextStep`.
 
-```bash
-blocks logic function create --name shipping-quote --template minimal --dry-run --json
-blocks logic function export <id> --dir functions/shipping-quote --json      # index.js, package.json, function.json
-blocks logic function save <id> --dir functions/shipping-quote --var CURRENCY=EUR --dry-run --json
-blocks logic function save <id> --auth public --http-methods POST --response-mode sync --yes --json
-blocks logic function test <id> --input '{"items":[]}' --json                # runs the saved code; no deploy
-blocks logic function deploy <id> --note "v1" --yes --json                   # waits for the image build
-blocks logic function url <id> --json                                        # public URL, x-blocks-key, auth/response mode
-blocks logic function runs <id> --status failed --json
-blocks logic function run <runId> --json && blocks logic function logs <runId> --json
+Workspace layout (TypeScript only; ids are file names, unique in the project):
+
+```text
+functions/[a/b/c/]<id>.ts        export default handler (FnHandler); at most 3 folders
+.blocks/functions/<id>.json      settings: visibility, triggers, routes, access, tags, limits
+middleware/<name>.ts + .blocks/middleware/<name>.json    before/after/error hooks (match by functions or tags)
+lib/**/<name>.ts                 shared code (import from '@lib/<name>')
+init.ts                          onStart / onStop
+package.json                     npm packages
 ```
 
-- `save` is read-merge-write over the stored function (Functions/Save replaces the whole working copy). Order: `function.json` (from `--dir` or `--config-file`), then source files, then flags.
-- Variables whose name looks like a credential must hold `{{secret.<secretId>}}`; typed values are refused with `FUNCTION_FORBIDDEN_CONTENT`.
-- Limits are fixed (100 millicores, 128 MB, 30 s, 10 concurrent, 2 attempts); only `--requests-per-minute` is the tenant's.
-- `deploy` polls a running build and deploys exactly that build; `--no-wait` returns the `buildId`, `--build-id` deploys it later. `FUNCTION_BUILD_FAILED` → `blocks logic function build <buildId>`.
-- `delete` is refused with `FUNCTION_DELETE_BLOCKED` while workflow steps reference it; `--force` only after the user confirms.
-- App code invokes deployed functions through `@seliseblocks/client` (`blocks.logic.functions.call/invoke`), never through these commands.
+Build, test, deploy, debug:
+
+```bash
+blocks logic function pull --json                       # draft -> ./functions-app (+ .blocks-sync.json)
+blocks logic function types --json                      # FnHandler + ctx.* types from the platform -> functions-app/.blocks-types
+blocks logic function create quote --route "POST /quotes" --yes --json     # Private by default (IAM permission fn::quote::<8>)
+blocks logic function access grant quote --role sales --yes --json         # who may call a Private function
+# edit files under functions-app/, then:
+blocks logic function push --dry-run --json && blocks logic function push --yes --json
+blocks logic function deploy --message "quotes v1" --yes --json            # commit + build + wait + record live
+blocks logic function invoke quotes --method POST --data '{"items":[{"sku":"A1","qty":2}]}' --json
+blocks logic function runs list --function quote --status error --json
+blocks logic function runs get <requestId> --json && blocks logic function logs --function quote --level error --json
+blocks logic function events list --status failed --json && blocks logic function events replay <eventId> --yes --json
+```
+
+Handler (the types are global; no import line):
+
+```ts
+const quote: FnHandler<{ items: Array<{ sku: string; qty: number }> }> = async (input, ctx) => {
+  if (!input?.items?.length) ctx.throwError(400, 'NO_ITEMS', 'Send at least one item.');
+  const prices = ctx.db.collection('prices');
+  const total = (await Promise.all(input.items.map(async (i) => ((await prices.findOne({ sku: i.sku }))?.price ?? 0) * i.qty)))
+    .reduce((a, b) => a + b, 0);
+  await ctx.queue.add('quote-mail', { total }, { idempotencyKey: `quote-${ctx.requestId}` }); // runs function quote-mail in the background
+  return { total, currency: ctx.config.CURRENCY ?? 'EUR' };
+};
+export default quote;
+```
+
+Rules that matter:
+
+- **Public vs Private.** Public: anyone with the project key may call it (`x-blocks-key` only). Private (default):
+  the caller needs a Blocks token and a role that holds the function's IAM permission `fn::<id>::<8 random>`
+  (`create`/`set --visibility private` make it, with no roles; grant one with `access grant`). A deploy is refused
+  with `FN_PERMISSION_MISSING` while a Private function's permission is missing in IAM. A changed role needs a new token.
+- **Draft safety.** `push` sends only files that differ, in batches (200 changes / 2 MiB), and refuses with
+  `FN_CONFLICT` a file that changed on the server and locally since the last `pull` (`--force` overwrites). A file is
+  at most 512 KiB; the workspace at most 2000 files / 10 MiB. A failed batch names `applied` / `notApplied`; run
+  `push` again. A commit that meets someone else's change merges; a conflict fails with `FN_MERGE_CONFLICT`
+  (`conflicts <path>`, fix, push, commit).
+- **Deploy.** One deploy per project: `409 FN_DEPLOY_IN_PROGRESS` names the running one (`deploys wait|cancel <id>`).
+  Builds per hour are capped (`429 FN_DEPLOY_RATE_LIMIT`; same input and rollbacks do not count). A failed build exits
+  with its `FN_DEPLOY_*` code: read `deploys get <id> --log`. `deploy` records the result in Blocks OS (live commit,
+  Action routing); after `--no-wait` always finish with `deploys wait <id>`. `rollback` returns to the previous build.
+  Deleting a function a published workflow step calls makes the deploy fail (`FN_DEPLOY_FUNCTION_IN_USE`).
+- **Limits** (`blocks logic function limits`): an HTTP call answers within 120 s (`504 FN_TIMEOUT`; start long work
+  with `ctx.queue.add` and answer at once); background runs up to 30 min; free plans sleep when idle (the first call
+  wakes it: `503 FN_WAKING`, retry). Single runs are kept 7 days, the daily summary 365 days (`stats --daily`).
+- **Background events** (Actions, `ctx.send`, `ctx.queue`, schedules) run at least once: 5 attempts with backoff, the
+  same idempotency key runs once. Failed events are kept 7 days: `events get` shows the timeline, `events replay` runs
+  it again (refused if its input was over 64 KB), `events delete` / `events clear` remove them. Make handlers idempotent.
+- **Config and secrets.** `config set KEY value` is plain text (`ctx.config.KEY`); secrets live in Blocks Secrets and
+  a function reads only names allowed with `secrets allow <name>` (`ctx.secrets.get(name)`). Never put a secret in config.
+- **Pause.** `pause <id>` stops one function (`FN_FUNCTION_PAUSED`; its background items wait up to 24 h);
+  `pause --all` stops the app (`FN_TENANT_PAUSED`).
+- **Workflows.** A workflow Function step calls `/api/fn/<id>` with the run's user token; `logic function list` shows
+  `canBeCalledOverHttp` / `needsSignedInCaller`. `switches --workflow-step off` stops all such calls.
+- `ctx.*` rules and types come from the platform (`rules`, `types`); never copy them into the app.
+- App code calls functions through `@seliseblocks/client` (`blocks.logic.functions.call/invoke`), never through
+  these commands. `invoke` is for testing as the selected project (`--anonymous` = no token).
 
 ## Logic: Proxies
 

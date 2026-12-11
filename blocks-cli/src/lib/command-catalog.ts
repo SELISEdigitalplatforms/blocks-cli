@@ -2452,11 +2452,205 @@ export const commandCatalog: readonly CommandEntry[] = [
     ]
   },
   {
-    "name": "logic function audit",
+    "name": "logic function access grant",
     "family": "logic",
-    "summary": "List a function's audit events.",
-    "positional": "<function-id>",
-    "details": "GETs /logic/v4/Functions/GetAuditLog with pageNumber (--page, 0-based) and pageSize (--page-size, default 50). Returns {data:[{action, actorId, actorEmail, detail, createdDate}], totalCount}, newest first. Read-only.",
+    "summary": "Let a role call a Private function.",
+    "positional": "<id>",
+    "details": "Reads the function's permission, then POSTs /iam/v4/iam/roles/assign-permissions {slug, organizationId, addPermissions:[permissionId]}. FN_PERMISSION_MISSING when the function has no active permission. Callers need a new token. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "organization-id",
+      "role"
+    ]
+  },
+  {
+    "name": "logic function access revoke",
+    "family": "logic",
+    "summary": "Stop a role calling a Private function.",
+    "positional": "<id>",
+    "details": "Same as `access grant` with removePermissions. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "organization-id",
+      "role"
+    ]
+  },
+  {
+    "name": "logic function access roles",
+    "family": "logic",
+    "summary": "List roles and whether each may call the function.",
+    "positional": "<id>",
+    "details": "GETs /logic/v4/functionapp/functions/<id>/access/roles (page 0-based, page size 1-50). Read-only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "organization-id",
+      "page",
+      "page-size",
+      "search"
+    ]
+  },
+  {
+    "name": "logic function access show",
+    "family": "logic",
+    "summary": "Show who can call a Private function.",
+    "positional": "<id>",
+    "details": "GETs /logic/v4/functionapp/functions/<id>/access: resource, registered/archived in IAM, permissionId, roles with access. Read-only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "organization-id"
+    ]
+  },
+  {
+    "name": "logic function access users",
+    "family": "logic",
+    "summary": "List users that hold the function's permission directly.",
+    "positional": "<id>",
+    "details": "GETs /logic/v4/functionapp/functions/<id>/access/users. Read-only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "organization-id",
+      "page",
+      "page-size",
+      "search"
+    ]
+  },
+  {
+    "name": "logic function commit",
+    "family": "logic",
+    "summary": "Commit the functions draft (message optional).",
+    "details": "POSTs /logic/v4/functionapp/workspace/commit with the draft version. When the head moved, a 3-way merge runs; a conflict leaves markers in the draft and fails with FN_MERGE_CONFLICT (nothing committed). Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "message"
+    ]
+  },
+  {
+    "name": "logic function config list",
+    "family": "logic",
+    "summary": "Show ctx.config values (plain settings, not secrets).",
+    "details": "GETs /logic/v4/functionapp/settings. Read-only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": []
+  },
+  {
+    "name": "logic function config set",
+    "family": "logic",
+    "summary": "Set one ctx.config value.",
+    "positional": "<key> <value>",
+    "details": "PUTs /logic/v4/functionapp/settings/config/<key> {value}. Key [A-Za-z0-9._-]{1,128}, value at most 4096 characters, at most 100 keys. A key that looks like a secret is refused (use Blocks Secrets) unless --plain. Running pods read it again. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "plain",
+      "value"
+    ]
+  },
+  {
+    "name": "logic function config status",
+    "family": "logic",
+    "summary": "Check config keys and secret names (never values).",
+    "details": "GETs /logic/v4/functionapp/config-status?names=&secrets=: config set or not; secret allowed and found once in Blocks Secrets. Read-only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "names",
+      "secrets"
+    ]
+  },
+  {
+    "name": "logic function config unset",
+    "family": "logic",
+    "summary": "Remove one ctx.config value.",
+    "positional": "<key>",
+    "details": "DELETEs /logic/v4/functionapp/settings/config/<key>. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": []
+  },
+  {
+    "name": "logic function conflicts",
+    "family": "logic",
+    "summary": "Show the three sides of a conflicting file.",
+    "positional": "<path>",
+    "details": "GETs /logic/v4/functionapp/workspace/conflicts?path=. 404 when the path has no conflict. Read-only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": []
+  },
+  {
+    "name": "logic function create",
+    "family": "logic",
+    "summary": "Create a function: code file plus settings file in the draft.",
+    "positional": "<id>",
+    "details": "Writes functions/[--folder/]<id>.ts (a starter FnHandler) and .blocks/functions/<id>.json ({visibility, triggers:[http], routes?}) through /logic/v4/functionapp/workspace/changes. Id: lower-case letters, digits, '-' (file name, unique). Private (default) first creates the IAM permission fn::<id>::<8 random> via /iam/v4/iam/permissions/create (type Endpoint, group fn, no roles: nobody can call until a role gets it) and stores it as access.resource. --visibility public: anyone with the project key can call it. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "folder",
+      "name",
+      "route",
+      "visibility"
+    ]
+  },
+  {
+    "name": "logic function delete",
+    "family": "logic",
+    "summary": "Remove a function's code and settings from the draft.",
+    "positional": "<id>",
+    "details": "Deletes functions/**/<id>.ts and .blocks/functions/<id>.json via /logic/v4/functionapp/workspace/changes. It stays live until the next deploy; that deploy is refused with FN_DEPLOY_FUNCTION_IN_USE while a published workflow step calls it. The IAM permission is kept. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": []
+  },
+  {
+    "name": "logic function deploy",
+    "family": "logic",
+    "summary": "Deploy the project's functions (commits the draft first if it changed).",
+    "details": "Commits the draft when it has changes (or takes --commit <id>), POSTs /api/fn/manage/deploys {commitId} (202 {deployId}), polls /api/fn/manage/deploys/<id> until it ends (--timeout, default 900 s; FN_DEPLOY_WAIT_TIMEOUT leaves it running), then records the result in Blocks OS: POST /logic/v4/functionapp/live {deployId, kind, commitId, lockfile} (retried 1/3/10 s), which moves the live commit and Action routing. One deploy per project: 409 FN_DEPLOY_IN_PROGRESS names the running one; builds per hour are capped: 429 FN_DEPLOY_RATE_LIMIT (same input and rollbacks do not count). A failed build exits with its FN_DEPLOY_* code; read the log with `deploys get <id> --log`. --no-wait prints the deploy id (then `deploys wait`). Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "commit",
+      "interval-ms",
+      "message",
+      "no-wait",
+      "timeout"
+    ]
+  },
+  {
+    "name": "logic function deploys cancel",
+    "family": "logic",
+    "summary": "Cancel a deploy that waits or builds.",
+    "positional": "<deploy-id>",
+    "details": "POSTs /api/fn/manage/deploys/<id>/cancel. FN_DEPLOY_NOT_CANCELLABLE once it ended or switches versions. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": []
+  },
+  {
+    "name": "logic function deploys get",
+    "family": "logic",
+    "summary": "Show one deploy (--log for the build log).",
+    "positional": "<deploy-id>",
+    "details": "GETs /api/fn/manage/deploys/<id>: status, stage, error {code, message, fix}, warnings, report. --log prints the build log text. Read-only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "log"
+    ]
+  },
+  {
+    "name": "logic function deploys list",
+    "family": "logic",
+    "summary": "List deploys and rollbacks, newest first.",
+    "details": "GETs /api/fn/manage/deploys?page=&size= (page 0-based, size 1-50): status, stage, commit, Node version, canRollback. Read-only.",
     "scope": "project",
     "mutating": false,
     "flags": [
@@ -2465,94 +2659,169 @@ export const commandCatalog: readonly CommandEntry[] = [
     ]
   },
   {
-    "name": "logic function build",
+    "name": "logic function deploys wait",
     "family": "logic",
-    "summary": "Fetch one function image build and its log.",
-    "positional": "<build-id>",
-    "details": "GETs /logic/v4/Functions/GetBuild?buildId=. Returns {id, status Queued|Building|Succeeded|Failed, imageDigest, packages, log, errorMessage, createdDate, completedAt}. The build id comes from `logic function test`/`deploy` or a FUNCTION_BUILD_FAILED error. Read-only.",
+    "summary": "Wait for a deploy and record a success in Blocks OS.",
+    "positional": "<deploy-id>",
+    "details": "Polls like `deploy` and records the live commit (also for a deploy someone else started). A repeat record changes nothing.",
     "scope": "project",
     "mutating": false,
-    "flags": []
-  },
-  {
-    "name": "logic function cancel",
-    "family": "logic",
-    "summary": "Cancel a queued or running function run.",
-    "positional": "<run-id>",
-    "details": "POSTs /logic/v4/Functions/CancelRun {runId}. A run that already finished is left unchanged (still reported as cancelRequested). Prints {runId, cancelRequested}. Mutating unless --dry-run.",
-    "scope": "project",
-    "mutating": true,
-    "flags": []
-  },
-  {
-    "name": "logic function create",
-    "family": "logic",
-    "summary": "Create a Draft function from a starter template.",
-    "details": "POSTs /logic/v4/Functions/Create with --name (2-64 chars, required), optional --description (max 200) and --template Minimal|HttpEcho|FetchTransform|ReusedConnection (default Minimal; case-insensitive). Prints the new FunctionDetailDto, whose `id` the other function commands take. The function is a Draft with an HTTP trigger requiring a Blocks token: nothing is callable until `logic function deploy`. Mutating unless --dry-run.",
-    "scope": "project",
-    "mutating": true,
     "flags": [
-      "description",
-      "name",
-      "template"
-    ]
-  },
-  {
-    "name": "logic function delete",
-    "family": "logic",
-    "summary": "Delete a function.",
-    "positional": "<function-id>",
-    "details": "DELETEs /logic/v4/Functions/Delete?functionId=&force=. Refused with FUNCTION_DELETE_BLOCKED (activeRuns / workflows counts in errors) while runs are active or workflow steps still point at it; --force deletes anyway and those steps fail at their next run. Requires --yes. Mutating.",
-    "scope": "project",
-    "mutating": true,
-    "flags": [
-      "force"
-    ]
-  },
-  {
-    "name": "logic function deploy",
-    "family": "logic",
-    "summary": "Deploy a function's saved code as a new live version.",
-    "positional": "<function-id>",
-    "details": "POSTs /logic/v4/Functions/Deploy {functionId, note, rebuild, buildId}. 200 returns the new version; 202 returns {buildId, status} while the image builds — by default the CLI then polls Functions/GetBuild every 3s (up to --timeout, default 600s) and deploys exactly that build once it succeeds. --no-wait returns the pending build id; --build-id deploys a specific earlier build (refused if the code was saved again after it started). Output: {deployed, version|buildId}. The trigger settings saved at this moment are snapshotted into the version. Errors: FUNCTION_BUILD_FAILED (see `logic function build <id>`), FUNCTION_BUILD_PENDING (timeout; nothing deployed). Mutating unless --dry-run.",
-    "scope": "project",
-    "mutating": true,
-    "flags": [
-      "build-id",
-      "no-wait",
-      "note",
-      "rebuild",
+      "interval-ms",
       "timeout"
     ]
   },
   {
-    "name": "logic function export",
+    "name": "logic function diff",
     "family": "logic",
-    "summary": "Write a function's working copy to a local directory.",
-    "positional": "<function-id>",
-    "details": "GETs the function and writes into --dir: index.js, package.json, package-lock.json (only when the function has one) and function.json ({name, description, allowInstallScripts, trigger, outputActions, variables, limits:{requestsPerMinute}}). Refuses with function_dir_not_empty when any of those files exists unless --force. This is the layout `logic function save --dir` reads back. Variable values are written as stored (credential-like names hold {{secret.<id>}} references, never values). Local write only; nothing on the server changes.",
+    "summary": "Show changes between commits, a commit and the draft, or the draft and its base.",
+    "details": "GETs /logic/v4/functionapp/workspace/diff (or diff/summary with --summary). --from/--to are commit ids or 'draft'; --to is required with --from; none = draft against its base. Live vs draft: --from <liveCommitId from `logic function status`> --to draft. Read-only.",
     "scope": "project",
     "mutating": false,
     "flags": [
-      "dir",
-      "force"
+      "from",
+      "path",
+      "summary",
+      "to"
     ]
   },
   {
-    "name": "logic function get",
+    "name": "logic function drop",
     "family": "logic",
-    "summary": "Fetch one function's saved working copy.",
-    "positional": "<function-id>",
-    "details": "GETs /logic/v4/Functions/Get?functionId=. Returns FunctionDetailDto verbatim: indexJs, packageJson, lockJson, allowInstallScripts, limits (the fixed profile plus the tenant's requestsPerMinute), retry, trigger {httpEnabled, httpMethod, httpMethods, authMode Public|Token, roles, permissions, roleMatch, permissionMatch, combine, workflowEnabled, responseMode async|sync}, outputActions, variables [{key, value}], activeVersionId/activeVersionNumber, lastVersionNumber, status, isDirty. FUNCTION_NOT_FOUND for an unknown id. Read-only.",
+    "summary": "Drop your draft changes (all, or one file with --path).",
+    "details": "POSTs /logic/v4/functionapp/workspace/discard with the draft version (409 FN_CONFLICT if it moved). Without --path the whole draft goes back to its base commit. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "path"
+    ]
+  },
+  {
+    "name": "logic function events clear",
+    "family": "logic",
+    "summary": "Delete every failed event of the project.",
+    "details": "DELETEs /api/fn/manage/events?status=failed. --dry-run shows how many. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": []
+  },
+  {
+    "name": "logic function events delete",
+    "family": "logic",
+    "summary": "Delete one failed event.",
+    "positional": "<event-id>",
+    "details": "DELETEs /api/fn/manage/events/<id>. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": []
+  },
+  {
+    "name": "logic function events get",
+    "family": "logic",
+    "summary": "Show one event's timeline.",
+    "positional": "<event-id>",
+    "details": "GETs /api/fn/manage/events/<id>: received, each try (request id), retries, failure, replays. Read-only.",
     "scope": "project",
     "mutating": false,
     "flags": []
   },
   {
+    "name": "logic function events list",
+    "family": "logic",
+    "summary": "List background events (Actions, sends, queue, schedules).",
+    "details": "GETs /api/fn/manage/events (--status queued|running|done|retrying|failed, --function, --from/--to, page 1-based, size 1-100): one row per event over all its tries, plus in-flight counts and failed count. Failed items are kept 7 days. Read-only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "from",
+      "function",
+      "page",
+      "page-size",
+      "status",
+      "to"
+    ]
+  },
+  {
+    "name": "logic function events replay",
+    "family": "logic",
+    "summary": "Run a failed event again from its kept input.",
+    "positional": "<event-id>",
+    "details": "POSTs /api/fn/manage/events/<id>/replay. FN_EVENT_NOT_FAILED / FN_EVENT_NOT_REPLAYABLE / FN_EVENT_DONE explain refusals. Real side effects. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": []
+  },
+  {
+    "name": "logic function export",
+    "family": "logic",
+    "summary": "Download the project's functions as a zip.",
+    "details": "GETs /logic/v4/functionapp/transfer/export/summary then /logic/v4/functionapp/transfer/export?version=draft|live|<commitId> and writes --out (default: the server's file name). Config and secret names travel, values never. Refuses an existing file unless --force. Read-only on the server.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "force",
+      "out",
+      "version"
+    ]
+  },
+  {
+    "name": "logic function files",
+    "family": "logic",
+    "summary": "Show your functions draft: version, base/head commit, files and their status, conflicts.",
+    "details": "GETs /logic/v4/functionapp/workspace. `behind: true` = someone committed after your base (the next commit merges). Read-only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": []
+  },
+  {
+    "name": "logic function history",
+    "family": "logic",
+    "summary": "List commits, newest first.",
+    "details": "GETs /logic/v4/functionapp/workspace/history (page 0-based, page size 1-100); --path limits it to one file. Read-only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "page",
+      "page-size",
+      "path"
+    ]
+  },
+  {
+    "name": "logic function import",
+    "family": "logic",
+    "summary": "Review (and with --yes apply) a functions zip into your draft.",
+    "positional": "<file.zip>",
+    "details": "POSTs the zip to /logic/v4/functionapp/transfer/import/zip and prints the review (new/changed/only-here files, conflicts, packages, settings with looser access, missing config/secret names). With --yes POSTs /logic/v4/functionapp/transfer/import/<previewId>/apply: conflicting files take --conflicts mine|incoming|both (default both = markers), --remove-only-here removes files the zip lacks. Nothing is deployed. Mutating with --yes.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "conflicts",
+      "remove-only-here"
+    ]
+  },
+  {
+    "name": "logic function invoke",
+    "family": "logic",
+    "summary": "Call a deployed function and print its status, headers and body.",
+    "positional": "<id|route/path>",
+    "details": "Sends --method (default POST) to /api/fn/<id or route path>[/--path] with x-blocks-key = the project and the impersonated project token (Private functions), or no token with --anonymous (Public). --data/--data-file JSON body, repeatable --query k=v and --header k=v (Authorization, Cookie, x-blocks-key, x-fn-*, proxy-* refused). A non-2xx answer exits 1 with the function's FN_* code, fix and request id (`runs get <request-id>`). Real side effects.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "anonymous",
+      "data",
+      "data-file",
+      "header",
+      "method",
+      "path",
+      "query"
+    ]
+  },
+  {
     "name": "logic function limits",
     "family": "logic",
-    "summary": "Show the fixed resource profile every function runs under.",
-    "details": "GETs /logic/v4/Functions/GetLimits. Returns {cpuMillicores, memoryMb, timeoutSeconds, concurrency, attempts, retryDelaySeconds, showRateLimits}. These are the values for every function (100 millicores, 128 MB, 30 s, 10 concurrent runs, 2 attempts) — not configurable; only the HTTP requests-per-minute limit is (`logic function save --requests-per-minute`). Read-only.",
+    "summary": "Show the plan and limits of this project.",
+    "details": "GETs /api/fn/manage/limits (instances, sleep, ctx.db storage, history: run days, daily summary days, builds per hour; HTTP timeout, background window, body size, ctx.db limits) and /logic/v4/functionapp/plan. Read-only.",
     "scope": "project",
     "mutating": false,
     "flags": []
@@ -2560,159 +2829,311 @@ export const commandCatalog: readonly CommandEntry[] = [
   {
     "name": "logic function list",
     "family": "logic",
-    "summary": "List logic functions (summaries only, never source).",
-    "details": "POSTs /logic/v4/Functions/GetAll with searchKey (--search, name regex, case-insensitive), status (--status Draft|Live|Paused), sortBy (--sort Name|Updated, default Updated), pageNumber (--page, 0-based, default 0) and pageSize (--page-size 1-200, default 20). Returns {data:[{id, name, status, isDirty, activeVersionNumber, totalRuns, runs24h, httpEnabled, workflowEnabled, lastRunAt, lastDeployedAt, lastUpdatedDate}], totalCount} verbatim. isDirty means saved code differs from the deployed version. Read-only.",
+    "summary": "List the live functions (or with --draft the ids in your draft).",
+    "details": "GETs /logic/v4/functionapp/functions: the live commit's functions with visibility, triggers, routes, access, needsSignedInCaller and canBeCalledOverHttp (what the workflow Function step offers). --draft reads /logic/v4/functionapp/workspace instead. Read-only.",
     "scope": "project",
     "mutating": false,
     "flags": [
-      "page",
-      "page-size",
-      "search",
-      "sort",
-      "status"
+      "draft"
     ]
   },
   {
     "name": "logic function logs",
     "family": "logic",
-    "summary": "Read a function run's log lines.",
-    "positional": "<run-id>",
-    "details": "GETs /logic/v4/Functions/GetRunLogs with pageNumber (--page, 0-based) and pageSize (--page-size, default 200). Returns {data:[{seq, timestamp, level, message, data}], totalCount} — ctx.log and console output in order. Values injected from secrets are masked. Read-only.",
+    "summary": "Show the app log of the last 24 hours.",
+    "details": "GETs /api/fn/manage/logs (--function, --level info|warn|error, --kind log|call|app, --search text, --from/--to at most 24 h apart, --before <cursor> pages back, --limit 1-500). Read-only.",
     "scope": "project",
     "mutating": false,
     "flags": [
-      "page",
-      "page-size"
+      "before",
+      "from",
+      "function",
+      "kind",
+      "level",
+      "limit",
+      "search",
+      "to"
     ]
   },
   {
-    "name": "logic function replay",
+    "name": "logic function merge",
     "family": "logic",
-    "summary": "Re-run a past run's input on the function's live version.",
-    "positional": "<run-id>",
-    "details": "POSTs /logic/v4/Functions/ReplayRun {runId}. Starts a new run (invokedBy Replay) with the original input against the currently deployed version and returns {runId, status, …}. Runs the code again, side effects included. Errors: FUNCTION_RATE_LIMITED, FUNCTION_UNAVAILABLE. Mutating unless --dry-run.",
+    "summary": "Merge the newest commit into your draft without committing.",
+    "details": "POSTs /logic/v4/functionapp/workspace/update. Returns {version, conflicts}; conflicting files keep markers. Mutating unless --dry-run.",
     "scope": "project",
     "mutating": true,
     "flags": []
   },
   {
-    "name": "logic function run",
+    "name": "logic function pause",
     "family": "logic",
-    "summary": "Fetch one function run in full.",
-    "positional": "<run-id>",
-    "details": "GETs /logic/v4/Functions/GetRun?runId=. Returns RunDetailDto: status, errorCode/errorMessage, invokedBy, input and result (JSON text), attempts, outputResults, durationMs, peakMemoryBytes, cpuUsageMs, timings, reused/discardReason. Read-only.",
+    "summary": "Pause one function, or the whole app with --all.",
+    "positional": "<id>",
+    "details": "One function: adds it to pausedFunctions (/logic/v4/functionapp/settings, read fresh then written, then read back); calls answer FN_FUNCTION_PAUSED. --all: POSTs /api/fn/manage/pause; calls answer FN_TENANT_PAUSED and background work waits. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "all"
+    ]
+  },
+  {
+    "name": "logic function pull",
+    "family": "logic",
+    "summary": "Write the functions draft (or a commit) into a local folder.",
+    "details": "Reads /logic/v4/functionapp/workspace and each file (/logic/v4/functionapp/workspace/file), writes them under --dir (default functions-app/) and records the hashes in .blocks-sync.json. --commit <id> or --live pulls a commit instead of the draft. A file edited here since the last pull is kept and listed (keptLocalEdits) unless --force. Refuses a folder of another project or one with files that were never pulled, unless --force. Local write only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "commit",
+      "dir",
+      "force",
+      "live"
+    ]
+  },
+  {
+    "name": "logic function push",
+    "family": "logic",
+    "summary": "Send local changes to the functions draft (and optionally commit).",
+    "details": "Compares --dir with the draft by SHA-256 and POSTs /logic/v4/functionapp/workspace/changes in batches of at most 200 changes and 2 MiB, each on the version the last one returned. Deletes only files the last pull wrote and you removed (--delete-missing deletes every server file missing here). Refuses with FN_CONFLICT when a file changed on the server and here since the pull (--force overwrites). Files are at most 512 KiB (FN_TOO_LARGE, nothing sent); paths outside the workspace layout are listed as ignored. A failed batch stops the push and names applied/notApplied files. --commit commits afterwards (FN_MERGE_CONFLICT when the merge conflicts). Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "commit",
+      "delete-missing",
+      "dir",
+      "force",
+      "message"
+    ]
+  },
+  {
+    "name": "logic function resume",
+    "family": "logic",
+    "summary": "Resume one function, or the whole app with --all.",
+    "positional": "<id>",
+    "details": "Undoes `pause`. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "all"
+    ]
+  },
+  {
+    "name": "logic function revert",
+    "family": "logic",
+    "summary": "Make a new commit with the files of an older commit.",
+    "positional": "<commit-id>",
+    "details": "POSTs /logic/v4/functionapp/workspace/versions/<commitId>/restore. History is kept; deploy afterwards to make it live. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "message"
+    ]
+  },
+  {
+    "name": "logic function rollback",
+    "family": "logic",
+    "summary": "Go back to the previous successful build.",
+    "details": "POSTs /api/fn/manage/rollback, waits like `deploy` and records the result in Blocks OS. FN_NO_PREVIOUS_VERSION / FN_ROLLBACK_UNAVAILABLE when there is nothing to go back to. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "interval-ms",
+      "no-wait",
+      "timeout"
+    ]
+  },
+  {
+    "name": "logic function rules",
+    "family": "logic",
+    "summary": "Show the build and runtime rule values (names, limits, triggers).",
+    "details": "GETs /api/fn/manage/rules. Read-only.",
     "scope": "project",
     "mutating": false,
     "flags": []
   },
   {
-    "name": "logic function runs",
+    "name": "logic function run-schedule",
     "family": "logic",
-    "summary": "List function runs, project-wide or for one function.",
-    "positional": "[<function-id>]",
-    "details": "GETs /logic/v4/Functions/GetRuns with FunctionId (positional or --function-id), Status (--status, a RunStatus name; Running also matches every active run), InvokedBy (--invoked-by Http|Workflow|Test|Replay|Schedule|Event), SearchKey (--search, run-id prefix), FromUtc/ToUtc (--from/--to ISO), PageNumber (--page, 0-based) and PageSize (--page-size, default 20). Returns {data:[{id, functionId, versionNumber, status, errorCode, invokedBy, attempt, createdDate, completedAt, durationMs, peakMemoryBytes, reused}], totalCount}. Read-only.",
+    "summary": "Run one of a function's schedules now (Playground).",
+    "positional": "<id>",
+    "details": "POSTs /logic/v4/functionapp/playground/schedule {functionId, index}. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "index"
+    ]
+  },
+  {
+    "name": "logic function runs get",
+    "family": "logic",
+    "summary": "Show one run with its error rows and logs.",
+    "positional": "<request-id>",
+    "details": "GETs /api/fn/manage/runs/<requestId>. FN_NOT_FOUND after the retention days. Read-only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": []
+  },
+  {
+    "name": "logic function runs list",
+    "family": "logic",
+    "summary": "List single runs, newest first (kept 7 days).",
+    "details": "GETs /api/fn/manage/runs (--function, --status ok|error, --from/--to/--before ISO, --limit 1-200). Older days only as the daily summary (`stats --daily`). Read-only.",
     "scope": "project",
     "mutating": false,
     "flags": [
+      "before",
       "from",
-      "function-id",
-      "invoked-by",
-      "page",
-      "page-size",
-      "search",
+      "function",
+      "limit",
       "status",
       "to"
     ]
   },
   {
-    "name": "logic function save",
+    "name": "logic function runs logs",
     "family": "logic",
-    "summary": "Save a function's working copy (source + configuration) without deploying.",
-    "positional": "<function-id>",
-    "details": "Functions/Save replaces source and every piece of configuration at once, so the CLI GETs the function first and layers, in order: function.json from --dir or --config-file, the source files (--dir reads index.js, package.json and optional package-lock.json; --index-file/--package-file/--lock-file override; --no-lock drops the lockfile), then flags: --http-methods (CSV of GET,POST,PUT,PATCH,DELETE), --auth Public|Token, --roles/--permissions (CSV, narrow a Token trigger), --response-mode async|sync, --http-enabled/--workflow-enabled (=false to turn off), --requests-per-minute (1-100000 or 'default'), --allow-install-scripts, repeatable --var KEY=VALUE (merged by key) and --unset-var A,B. package.json must declare \"type\": \"module\"; a variable whose name looks like a credential (API_KEY, TOKEN, …) must hold a {{secret.<id>}} reference or the save is refused with FUNCTION_FORBIDDEN_CONTENT. Saving never changes what runs — deploy does. --dry-run prints the full body (secrets redacted). Mutating unless --dry-run.",
+    "summary": "Show the log lines of one request (last 15 minutes).",
+    "positional": "<request-id>",
+    "details": "GETs /api/fn/manage/runs/<requestId>/logs?after=<seq>; pass `next` as --after to get only newer lines. Read-only.",
     "scope": "project",
-    "mutating": true,
+    "mutating": false,
     "flags": [
-      "allow-install-scripts",
-      "auth",
-      "config-file",
-      "dir",
-      "http-enabled",
-      "http-methods",
-      "index-file",
-      "lock-file",
-      "no-lock",
-      "package-file",
-      "permissions",
-      "requests-per-minute",
-      "response-mode",
-      "roles",
-      "unset-var",
-      "var",
-      "workflow-enabled"
+      "after"
     ]
   },
   {
-    "name": "logic function source",
+    "name": "logic function secrets allow",
     "family": "logic",
-    "summary": "Fetch the source one deployed version was built from.",
-    "positional": "<function-id> <version-id>",
-    "details": "GETs /logic/v4/Functions/GetVersionSource?functionId=&versionId=. Returns {indexJs, packageJson, lockJson, allowInstallScripts}. Use it to diff the live version against the working copy, or to restore it with `logic function save`. Read-only.",
+    "summary": "Let functions read a secret with ctx.secrets.get.",
+    "positional": "<name>",
+    "details": "Adds the name to secretNames (PUT /logic/v4/functionapp/settings, read fresh then read back) and shows its status. Create the secret itself with `blocks secrets`. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": []
+  },
+  {
+    "name": "logic function secrets list",
+    "family": "logic",
+    "summary": "List the secret names functions may read.",
+    "details": "GETs /logic/v4/functionapp/settings (secretNames). Values stay in Blocks Secrets. Read-only.",
     "scope": "project",
     "mutating": false,
     "flags": []
   },
   {
-    "name": "logic function test",
+    "name": "logic function secrets remove",
     "family": "logic",
-    "summary": "Run a function's saved code once, without deploying.",
-    "positional": "<function-id>",
-    "details": "POSTs /logic/v4/Functions/Test with inputJson from --input '<json>' or --input-file (the request body for a POST trigger, the query for a GET one), --rebuild (rebuild the image even if one exists) and --wait-timeout (seconds to wait for the result). Builds the image first when the source changed. Returns {runId, status (QUEUED…SUCCEEDED/FAILED/TIMED_OUT…), result (JSON text), errorCode, errorMessage}; while the image is still building it returns {buildId, buildStatus} instead — watch `logic function build`, then test again. Runs the code for real, side effects included, and is recorded as a Test run. Errors: FUNCTION_FORBIDDEN_CONTENT, FUNCTION_RATE_LIMITED, FUNCTION_UNAVAILABLE, FUNCTION_BUILD_FAILED.",
+    "summary": "Stop functions reading a secret.",
+    "positional": "<name>",
+    "details": "Removes the name from secretNames. Mutating unless --dry-run.",
     "scope": "project",
-    "mutating": false,
-    "flags": [
-      "input",
-      "input-file",
-      "rebuild",
-      "wait-timeout"
-    ]
+    "mutating": true,
+    "flags": []
   },
   {
-    "name": "logic function update",
+    "name": "logic function send-action",
     "family": "logic",
-    "summary": "Rename or re-describe a function.",
-    "positional": "<function-id>",
-    "details": "Functions/Update takes name and description together, so the CLI GETs the function and fills in whichever of --name / --description was not passed, then POSTs /logic/v4/Functions/Update. Source and configuration are untouched (use `logic function save`). Prints the updated FunctionDetailDto. Mutating unless --dry-run.",
+    "summary": "Send a test Action to a function (Playground).",
+    "positional": "<id>",
+    "details": "POSTs /logic/v4/functionapp/playground/action {functionId, action, payload}: behaves like a real Action (Function switch must be on, only declared payload fields kept, sender = you, full inbox 503). Prints the request id. Mutating unless --dry-run.",
     "scope": "project",
     "mutating": true,
     "flags": [
-      "description",
-      "name"
+      "action",
+      "payload"
+    ]
+  },
+  {
+    "name": "logic function set",
+    "family": "logic",
+    "summary": "Change a function's settings (read-merge-write).",
+    "positional": "<id>",
+    "details": "Reads .blocks/functions/<id>.json, changes only the flags given and writes it back via /logic/v4/functionapp/workspace/changes (OS validates it strictly at save). --visibility private on a function without access.resource creates its IAM permission (as `create`). --rate-limit/--body-limit 'default' removes the value. --invalid-token anonymous needs public. Not live until deploy. Mutating unless --dry-run.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "access-resource",
+      "actions",
+      "allow-impersonated-token",
+      "body-limit",
+      "clear-routes",
+      "invalid-token",
+      "name",
+      "rate-limit",
+      "route",
+      "skip-middleware",
+      "tags",
+      "triggers",
+      "visibility"
+    ]
+  },
+  {
+    "name": "logic function settings",
+    "family": "logic",
+    "summary": "Show a function's settings file.",
+    "positional": "<id>",
+    "details": "GETs /logic/v4/functionapp/workspace/file?path=.blocks/functions/<id>.json. Read-only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": []
+  },
+  {
+    "name": "logic function stats",
+    "family": "logic",
+    "summary": "Show calls, errors and timings per minute (or per day with --daily).",
+    "details": "GETs /api/fn/manage/stats (at most 7 days, one point per minute) or /api/fn/manage/stats/daily (UTC days, one row per function per day, kept 365 days). Read-only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "daily",
+      "from",
+      "function",
+      "to"
+    ]
+  },
+  {
+    "name": "logic function status",
+    "family": "logic",
+    "summary": "Show the function app state, pods, last deploy, live commit and switches.",
+    "details": "GETs /api/fn/manage/status (state running|sleeping|starting|paused|failed|none, pods, plan, last deploy, pause reason) and /logic/v4/functionapp/settings (live/previous commit, paused functions, switches). Read-only.",
+    "scope": "project",
+    "mutating": false,
+    "flags": []
+  },
+  {
+    "name": "logic function switches",
+    "family": "logic",
+    "summary": "Show or set the WebSockets and workflow-step switches.",
+    "details": "No flags: shows them. --websockets on|off (off = FN_WEBSOCKETS_OFF), --workflow-step on|off (off = workflows cannot call functions): PUT /logic/v4/functionapp/settings. Mutating when a flag is given.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "websockets",
+      "workflow-step"
+    ]
+  },
+  {
+    "name": "logic function types",
+    "family": "logic",
+    "summary": "Write the SDK type files (FnHandler, ctx.*) for local type checks.",
+    "details": "GETs /api/fn/manage/sdk-types and writes functions.d.ts and globals.d.ts to --out (default <--dir>/.blocks-types, never pushed). The types come from the platform, never from this CLI.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "dir",
+      "out"
     ]
   },
   {
     "name": "logic function url",
     "family": "logic",
-    "summary": "Print a function's public invoke URL and what callers must send.",
-    "positional": "<function-id>",
-    "details": "Composes the gateway URL from the account's API host: <apiUrl>/logic/v4/fn/<function-id>[/--path]. Reads the function to report methods, httpEnabled, authMode (Token callers send a Blocks bearer token; Public needs only x-blocks-key), responseMode (async answers 202 + runId + pollToken; sync answers with the function's own response within ~30 s) and whether a version is deployed (undeployed answers 404). Callers always send the project's tenant id as x-blocks-key, which is printed as xBlocksKey. The trigger shown is the saved one; the live URL uses the settings snapshotted at the last deploy. Read-only.",
+    "summary": "Show a function's public URL and the headers callers send.",
+    "positional": "<id|route/path>",
+    "details": "Local: <apiUrl>/api/fn/<id or route>; x-blocks-key = the project; Bearer token for Private functions.",
     "scope": "project",
     "mutating": false,
     "flags": [
       "path"
-    ]
-  },
-  {
-    "name": "logic function versions",
-    "family": "logic",
-    "summary": "List a function's deployed versions (newest first).",
-    "positional": "<function-id>",
-    "details": "GETs /logic/v4/Functions/GetVersions with pageNumber (--page, 0-based) and pageSize (--page-size, default 20). Returns {data:[{id, number, imageDigest, note, packages, runCount, createdDate, createdBy}], totalCount}. Read-only.",
-    "scope": "project",
-    "mutating": false,
-    "flags": [
-      "page",
-      "page-size"
     ]
   },
   {
