@@ -15,6 +15,11 @@ type RequestOptions = {
    * project token as `Authorization: Bearer`; `"anonymous"` sends the project key alone (public functions).
    */
   functionAuth?: "project" | "anonymous";
+  /**
+   * The request runs a tenant's own function (`invoke`): its code may answer 401 or 500 itself, so a repeat would run
+   * it twice. Only a 401 the platform gave for the token (FN_NO_TOKEN, FN_BAD_TOKEN, FN_ACCESS_CHANGED) is sent again.
+   */
+  runsUserFunction?: boolean;
   /** Extra request headers, set before the auth headers (which always win). */
   headers?: Record<string, string>;
   impersonatedProjectAuth?: boolean;
@@ -150,13 +155,13 @@ async function sendBlocksRequest(path: string, options: RequestOptions): Promise
   const method = options.method ?? (options.body === undefined ? "GET" : "POST");
 
   let response = await send(false);
-  if (response.status === 401 && (options.accountAuth || options.impersonatedProjectAuth || options.preferImpersonatedProjectAuth || options.functionAuth === "project")) {
+  if (response.status === 401 && (await mayRetryUnauthorized(response, options))) {
     // The locally cached expiry said the token was still good, but the server
     // rejected it anyway (early revocation, clock skew, forced logout server-side).
     // Force one refresh-and-retry before giving up -- this is what actually
     // prevents a spurious 're-run blocks login' when the refresh token is still valid.
     response = await send(true);
-  } else if (response.status === 500 && method === "GET") {
+  } else if (response.status === 500 && method === "GET" && !options.runsUserFunction) {
     // Some tenant-scoped read endpoints (mfa config, signup-settings) intermittently
     // 500 with a JWKS/kid lookup failure right after impersonation, then succeed on
     // an immediate identical retry once the signing-key cache catches up. Safe to
@@ -165,6 +170,24 @@ async function sendBlocksRequest(path: string, options: RequestOptions): Promise
   }
 
   return response;
+}
+
+/** 401 codes the functions platform answers for the token itself (not a function's own 401). */
+const PLATFORM_TOKEN_CODES = new Set(["FN_NO_TOKEN", "FN_BAD_TOKEN", "FN_ACCESS_CHANGED"]);
+
+/** True when a 401 may be the cached token's fault, so one refresh-and-retry is safe. */
+async function mayRetryUnauthorized(response: Response, options: RequestOptions): Promise<boolean> {
+  if (!(options.accountAuth || options.impersonatedProjectAuth || options.preferImpersonatedProjectAuth || options.functionAuth === "project")) {
+    return false;
+  }
+  if (!options.runsUserFunction) return true;
+  try {
+    const body: unknown = await response.clone().json();
+    const code = typeof body === "object" && body !== null ? (body as { code?: unknown }).code : undefined;
+    return typeof code === "string" && PLATFORM_TOKEN_CODES.has(code);
+  } catch {
+    return false;
+  }
 }
 
 /** Caller headers never carry credentials or the tenant: those come only from the session below. */

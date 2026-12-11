@@ -87,9 +87,12 @@ export async function logicFunctionLogs(argv: string[]): Promise<void> {
 /** Calls, errors and timings per minute (at most 7 days), or with --daily one row per function per day (365 days kept). */
 export async function logicFunctionStats(argv: string[]): Promise<void> {
   const { flags } = parseCommand(argv);
-  const query = { functionId: functionFilter(flags), from: isoTime(flags, "from"), to: isoTime(flags, "to") };
+  const daily = booleanFlag(flags, "daily");
+  // The daily summary takes UTC days (YYYY-MM-DD); the minute stats take full times.
+  const day = (time: string | undefined) => (daily ? time?.slice(0, 10) : time);
+  const query = { functionId: functionFilter(flags), from: day(isoTime(flags, "from")), to: day(isoTime(flags, "to")) };
   const ctx = await context(flags);
-  writeOutput(await serviceRead(ctx, booleanFlag(flags, "daily") ? "stats/daily" : "stats", query), flags);
+  writeOutput(await serviceRead(ctx, daily ? "stats/daily" : "stats", query), flags);
 }
 
 // ------------------------------------------------------------------ events --

@@ -77,6 +77,7 @@ export async function logicFunctionInvoke(argv: string[]): Promise<void> {
 
   const answer = await fnCall(`Function '${target}'`, () => blocksRawRequest(route, {
     functionAuth: anonymous ? "anonymous" : "project",
+    runsUserFunction: true,
     ...requestContext(ctx.flags),
     projectTenantId: ctx.projectKey,
     method,

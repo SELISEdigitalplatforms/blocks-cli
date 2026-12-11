@@ -97,6 +97,13 @@ test("a 503 FN_WAKING or 429 is retryable and carries Retry-After", async () => 
     assert.equal(error.retryAfterSeconds, undefined, "an unreadable Retry-After is left out");
     return true;
   });
+  for (const bad of ["-1", "1.5", "0x10", " "]) {
+    const odd = client(() => json(waking, 503, { "retry-after": bad }));
+    await assert.rejects(odd.blocks.logic.functions.call("fn-1"), (error) => {
+      assert.equal(error.retryAfterSeconds, undefined, `Retry-After '${bad}' is neither seconds nor a date`);
+      return true;
+    });
+  }
 });
 
 test("functions.invoke throws a plain BlocksApiError for a non-platform error body", async () => {

@@ -183,6 +183,9 @@ function routes(state, options) {
     "POST /api/fn/manage/events/ev-2/replay": () => answer(409, { code: "FN_EVENT_NOT_REPLAYABLE", message: "This event's input was not kept.", fix: "Send the work again from its source.", requestId: "q-9" }),
     "GET /api/fn/manage/sdk-types": () => answer(200, { version: "v1", files: { "functions.d.ts": "declare type FnHandler = any;\n", "globals.d.ts": "export {};\n", "../evil.d.ts": "x" } }),
     "POST /api/fn/orders": (call) => answer(200, { ok: true, got: call.body }, { "x-request-id": "req-42", "set-cookie": "session=secret" }),
+    "GET /api/fn/manage/stats/daily": () => answer(200, { days: [] }),
+    "GET /api/fn/flaky": () => answer(500, { code: "ORDER_STORE_DOWN", message: "The order store did not answer." }),
+    "POST /api/fn/own-login": () => answer(401, { code: "NOT_A_MEMBER", message: "Join the shop first." }),
     "POST /api/fn/private-one": () => answer(403, { code: "FN_FORBIDDEN", message: "Your role cannot call this function.", fix: "Ask for a role that holds fn::private-one::x.", requestId: "req-43" })
   };
 }
@@ -448,6 +451,23 @@ test("invoke prints the function's answer without cookies; a refusal exits 1 wit
     assert.match(errorOf(refused).nextStep, /runs get req-43/);
 
     assert.equal(errorOf(await fn(where, "invoke", "orders", "--header", "Authorization=x")).code, "FN_BAD_REQUEST");
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("invoke never sends a function's own 500 or 401 twice (its code would run again); --daily stats send UTC days", async () => {
+  const where = await setup();
+  const { state } = where.server;
+  try {
+    assert.equal(errorOf(await fn(where, "invoke", "flaky", "--method", "GET")).code, "ORDER_STORE_DOWN");
+    assert.equal(state.requests.filter((r) => r.path === "/api/fn/flaky").length, 1);
+    assert.equal(errorOf(await fn(where, "invoke", "own-login")).code, "NOT_A_MEMBER");
+    assert.equal(state.requests.filter((r) => r.path === "/api/fn/own-login").length, 1);
+
+    const daily = await fn(where, "stats", "--daily", "--from", "2026-12-01T10:00:00Z", "--to", "2026-12-03");
+    assert.equal(daily.status, 0, daily.stderr);
+    assert.deepEqual(state.requests.at(-1).query, { from: "2026-12-01", to: "2026-12-03" });
   } finally {
     await where.server.close();
   }

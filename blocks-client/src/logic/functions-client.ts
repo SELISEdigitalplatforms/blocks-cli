@@ -39,11 +39,11 @@ const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 
 /** `Retry-After` as seconds (a number of seconds or an HTTP date); undefined when absent or unreadable. */
 function retryAfterOf(headers: Headers): number | undefined {
-  const raw = headers.get("retry-after");
+  const raw = headers.get("retry-after")?.trim();
   if (!raw) return undefined;
-  const seconds = Number(raw);
-  if (Number.isFinite(seconds) && seconds >= 0) return seconds;
-  const at = Date.parse(raw);
+  // delta-seconds is digits only; anything else must be an HTTP date (it has a day or month name).
+  if (/^\d+$/.test(raw)) return Number(raw);
+  const at = /[a-z]/i.test(raw) ? Date.parse(raw) : Number.NaN;
   return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - Date.now()) / 1000));
 }
 
