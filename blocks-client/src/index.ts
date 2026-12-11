@@ -145,6 +145,7 @@ export type {
 export type {
   BlocksFunctionAnswer,
   BlocksFunctionErrorBody,
+  BlocksFunctionErrorCode,
   BlocksFunctionInvokeOptions,
   BlocksHttpMethod,
   BlocksProxyRequestOptions,

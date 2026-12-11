@@ -37,11 +37,30 @@ export type BlocksFunctionAnswer<T = unknown> = {
 };
 
 /**
- * The platform's error body `{ code, message, fix, requestId }` (codes are `FN_*`, e.g. `FN_NO_TOKEN`,
- * `FN_FORBIDDEN`, `FN_RATE_LIMIT`). A function may use its own codes with `ctx.throwError`.
+ * Codes the platform answers a function call with (blocks-functions `FnErrorCode`, plus the gateway's
+ * `FN_WAKING` / `FN_TENANT_PAUSED`). A function may also use its own codes with `ctx.throwError`, so any
+ * other string is possible too.
+ * - Caller: `FN_NO_KEY`, `FN_NO_TOKEN`, `FN_BAD_TOKEN`, `FN_USER_CONTEXT_EXPIRED`, `FN_ACCESS_CHANGED` (sign in
+ *   again), `FN_WRONG_TENANT`, `FN_FORBIDDEN` (role lacks the function's permission), `FN_ORIGIN_NOT_ALLOWED`.
+ * - Request: `FN_NOT_FOUND`, `FN_ROUTE_NOT_FOUND`, `FN_INVALID_INPUT`, `FN_BODY_TOO_LARGE`.
+ * - State: `FN_RATE_LIMIT`, `FN_FUNCTION_PAUSED`, `FN_TENANT_PAUSED`, `FN_TENANT_DISABLED`, `FN_WEBSOCKETS_OFF`,
+ *   `FN_WAKING` (starting after sleep: retry), `FN_TIMEOUT` (over 120 s: use `ctx.queue.add` for long work).
+ * - Inside the function: `FN_ERROR` and the `FN_DB_*`, `FN_CACHE_*`, `FN_FETCH_*`, `FN_SECRET_*`, `FN_SEND_*`,
+ *   `FN_NOTIFY_*`, `FN_RESOURCE_*`, `FN_MIDDLEWARE_TIMEOUT` families.
+ */
+export type BlocksFunctionErrorCode =
+  | "FN_NO_KEY" | "FN_NO_TOKEN" | "FN_USER_CONTEXT_EXPIRED" | "FN_BAD_TOKEN" | "FN_ACCESS_CHANGED" | "FN_WRONG_TENANT"
+  | "FN_FORBIDDEN" | "FN_ORIGIN_NOT_ALLOWED" | "FN_NOT_FOUND" | "FN_ROUTE_NOT_FOUND" | "FN_INVALID_INPUT"
+  | "FN_BODY_TOO_LARGE" | "FN_RATE_LIMIT" | "FN_TENANT_DISABLED" | "FN_TENANT_PAUSED" | "FN_FUNCTION_PAUSED"
+  | "FN_WEBSOCKETS_OFF" | "FN_WAKING" | "FN_MIDDLEWARE_TIMEOUT" | "FN_TIMEOUT" | "FN_ACCESS_UNAVAILABLE" | "FN_ERROR"
+  | (string & {});
+
+/**
+ * The platform's error body `{ code, message, fix, requestId }` (codes are `FN_*`, see `BlocksFunctionErrorCode`).
+ * A function may use its own codes with `ctx.throwError`.
  */
 export type BlocksFunctionErrorBody = {
-  code: string;
+  code: BlocksFunctionErrorCode;
   message: string;
   /** What the caller can do about it. */
   fix: string;

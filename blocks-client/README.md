@@ -156,8 +156,10 @@ Every call sends `x-blocks-key` and the signed-in user's bearer token (`auth: fa
 A platform or function error `{ code, message, fix, requestId }` throws `BlocksFunctionError`
 (`code` is `FN_*` or the function's own, `fix` says what to do); it extends `BlocksApiError`, so `status`
 and `body` work as usual. Any other non-2xx, and proxy refusals (`PROXY_GATEWAY_*`), throw `BlocksApiError`.
-`invokeRaw()` returns the unread `Response` for streaming handlers. Creating, saving and deploying functions
-and configuring proxies is CLI work (`blocks logic function|proxy *`).
+`error.retryable` is true for 429/502/503/504 (rate limit, `FN_WAKING` while a sleeping app starts, `FN_TIMEOUT`)
+and `error.retryAfterSeconds` holds the platform's `Retry-After`; only call again when the function is safe to repeat.
+`invokeRaw()` returns the unread `Response` for streaming handlers. Writing, deploying and debugging functions
+(`blocks logic function pull|push|deploy|runs|events`) and configuring proxies (`blocks logic proxy *`) is CLI work.
 
 Writing a function? The author types (`FnHandler`, `FnContext`, `FnMiddleware`, `InitHooks`, ...) are built into the
 platform editor and build as global types, so this package no longer ships them and a function needs no import line.

@@ -1,6 +1,6 @@
 import { BlocksApiError } from "../http/errors.js";
 import { BlocksHttpClient, parseBody } from "../http/http-client.js";
-import { BlocksFunctionAnswer, BlocksFunctionErrorBody, BlocksFunctionInvokeOptions } from "./types.js";
+import { BlocksFunctionAnswer, BlocksFunctionErrorBody, BlocksFunctionErrorCode, BlocksFunctionInvokeOptions } from "./types.js";
 import { trimSlashes } from "./route.js";
 
 /** The public function route: `/api/fn/{functionId}[/...]` or a declared custom route path. */
@@ -13,22 +13,43 @@ const FUNCTION_API = "/api/fn";
  * It is a `BlocksApiError`, so `status` and `body` work as for every other Blocks call.
  */
 export class BlocksFunctionError extends BlocksApiError {
-  readonly code: string;
+  readonly code: BlocksFunctionErrorCode;
   readonly fix: string;
   readonly requestId: string;
+  /** Seconds the platform asked to wait (`Retry-After`, on 429/503), when it said. */
+  readonly retryAfterSeconds?: number;
+  /**
+   * True when the same call may work later without a change: 429 (rate limit), 502/503 (starting after sleep,
+   * busy, unavailable) and 504 (`FN_TIMEOUT`). A function that is not idempotent should not be called again blindly.
+   */
+  readonly retryable: boolean;
 
-  constructor(status: number, statusText: string, body: BlocksFunctionErrorBody) {
+  constructor(status: number, statusText: string, body: BlocksFunctionErrorBody, retryAfterSeconds?: number) {
     super(status, statusText, body);
     this.name = "BlocksFunctionError";
     this.code = body.code;
     this.fix = body.fix;
     this.requestId = body.requestId;
+    if (retryAfterSeconds !== undefined) this.retryAfterSeconds = retryAfterSeconds;
+    this.retryable = RETRYABLE_STATUS.has(status);
   }
 }
 
+const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+
+/** `Retry-After` as seconds (a number of seconds or an HTTP date); undefined when absent or unreadable. */
+function retryAfterOf(headers: Headers): number | undefined {
+  const raw = headers.get("retry-after");
+  if (!raw) return undefined;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds;
+  const at = Date.parse(raw);
+  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
+
 /**
- * Calling deployed Blocks functions from app code. Creating, saving and deploying
- * functions is CLI work (`blocks logic function *`), not exposed here.
+ * Calling deployed Blocks functions from app code. Writing, deploying and watching functions
+ * is CLI work (`blocks logic function pull|push|deploy|runs|events ...`), not exposed here.
  */
 export class BlocksFunctionsClient {
   constructor(
@@ -94,7 +115,7 @@ export class BlocksFunctionsClient {
 }
 
 function errorOf(response: Response, body: unknown): BlocksApiError {
-  if (isErrorBody(body)) return new BlocksFunctionError(response.status, response.statusText, body);
+  if (isErrorBody(body)) return new BlocksFunctionError(response.status, response.statusText, body, retryAfterOf(response.headers));
   return new BlocksApiError(response.status, response.statusText, body);
 }
 

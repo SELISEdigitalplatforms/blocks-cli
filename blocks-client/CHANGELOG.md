@@ -29,6 +29,8 @@ repository's git log.
 - `BlocksFunctionError`: a function or platform error body `{ code, message, fix, requestId }` is thrown as this
   typed error (extends `BlocksApiError`; exposes `code`, `fix`, `requestId`).
 - A function target may be a declared custom route path (`shop/orders/42`), not only a function id.
+- `BlocksFunctionError.retryable` (429/502/503/504) and `retryAfterSeconds` (the answer's `Retry-After`), and the
+  `BlocksFunctionErrorCode` type: the platform's `FN_*` codes (any other string stays allowed, for a function's own codes).
 
 ## 0.3.0
 

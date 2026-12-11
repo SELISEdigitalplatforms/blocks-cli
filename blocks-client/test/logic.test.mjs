@@ -75,6 +75,26 @@ test("functions.invoke maps the platform error body to BlocksFunctionError", asy
     assert.equal(error.fix, "Ask an admin for the role");
     assert.equal(error.requestId, "req-9");
     assert.deepEqual(error.body, body);
+    assert.equal(error.retryable, false);
+    assert.equal(error.retryAfterSeconds, undefined);
+    return true;
+  });
+});
+
+test("a 503 FN_WAKING or 429 is retryable and carries Retry-After", async () => {
+  const waking = { code: "FN_WAKING", message: "Starting", fix: "Retry in a few seconds", requestId: "req-w" };
+  const { blocks } = client(() => json(waking, 503, { "retry-after": "5" }));
+  await assert.rejects(blocks.logic.functions.call("fn-1"), (error) => {
+    assert.ok(error instanceof BlocksFunctionError);
+    assert.equal(error.code, "FN_WAKING");
+    assert.equal(error.retryable, true);
+    assert.equal(error.retryAfterSeconds, 5);
+    return true;
+  });
+  const limited = client(() => json({ ...waking, code: "FN_RATE_LIMIT" }, 429, { "retry-after": "soon" }));
+  await assert.rejects(limited.blocks.logic.functions.call("fn-1"), (error) => {
+    assert.equal(error.retryable, true);
+    assert.equal(error.retryAfterSeconds, undefined, "an unreadable Retry-After is left out");
     return true;
   });
 });
