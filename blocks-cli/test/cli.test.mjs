@@ -705,12 +705,17 @@ test("scaffolded web app depends on @seliseblocks/client and has no custom Block
     "tokens must never reach localStorage"
   );
 
-  const clientPackage = resolve(import.meta.dirname, "..", "..", "blocks-client", "package.json");
-  const clientVersion = JSON.parse(await readFile(clientPackage, "utf8")).version;
-  assert.equal(
-    pkg.dependencies["@seliseblocks/client"],
-    `^${clientVersion}`,
-    "the scaffold SDK pin must track the client package it ships beside, or new apps freeze on an old minor"
+  // New apps must install, so the pin names a client that is on npm. It tracks the client package it ships beside:
+  // the same version, or the release right before it (the CHANGELOG section under the newest one) while that newest
+  // one is not published yet. Two releases behind = new apps freeze on an old minor.
+  const clientDir = resolve(import.meta.dirname, "..", "..", "blocks-client");
+  const clientVersion = JSON.parse(await readFile(join(clientDir, "package.json"), "utf8")).version;
+  const releases = [...(await readFile(join(clientDir, "CHANGELOG.md"), "utf8")).matchAll(/^## (\d+\.\d+\.\d+)$/gm)].map((match) => match[1]);
+  assert.equal(releases[0], clientVersion, "the client CHANGELOG must open with the client package version");
+  const pin = pkg.dependencies["@seliseblocks/client"];
+  assert.ok(
+    [`^${releases[0]}`, `^${releases[1]}`].includes(pin),
+    `the scaffold SDK pin ${pin} must be ^${releases[0]} or, until that is published, ^${releases[1]}; else new apps freeze on an old minor`
   );
 
   const envExample = await readFile(join(appDir, ".env.example"), "utf8");
