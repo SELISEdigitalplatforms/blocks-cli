@@ -58,25 +58,45 @@ async function readBody(flags: Record<string, string | boolean>): Promise<unknow
   }
 }
 
+/** Printed (stderr) whenever `invoke` sends the operator's own token. */
+export const IMPERSONATED_TOKEN_WARNING =
+  "Warning: --as-impersonated sends your impersonated project token. The function runs as you, and a function with allowImpersonatedToken: true receives this token and can call Blocks as you until it expires. Use it only for functions you trust.";
+
+/** 401 codes of the platform when a Private function got no token. */
+const NO_TOKEN_CODES = new Set(["FN_NO_TOKEN", "FN_BAD_TOKEN"]);
+
+/** How `invoke` authenticates: no token by default; the operator's impersonated token only on --as-impersonated. */
+function invokeAuth(flags: Record<string, string | boolean>): "anonymous" | "project" {
+  const impersonated = booleanFlag(flags, "as-impersonated");
+  if (impersonated && booleanFlag(flags, "anonymous")) {
+    throw new CliActionableError("Pass --as-impersonated or --anonymous, not both.", "FN_BAD_REQUEST");
+  }
+  if (!impersonated) return "anonymous";
+  // With --json the warning rides in the output (`warning`), so stderr stays one JSON error.
+  if (!flags.json) process.stderr.write(`${IMPERSONATED_TOKEN_WARNING}\n`);
+  return "project";
+}
+
 /**
- * Calls a deployed function through the platform route (`/api/fn/...`) as the selected project: `x-blocks-key` = the
- * project and the impersonated project token, or no token with --anonymous (public functions). Prints the function's
- * own status, safe headers and body; a non-2xx answer exits non-zero with its `FN_*` code.
+ * Calls a deployed function through the platform route (`/api/fn/...`) with `x-blocks-key` = the selected project.
+ * By default it sends no token (as a Public caller), so a function never receives the operator's token by accident;
+ * --as-impersonated sends the impersonated project token (with a warning). Prints the function's own status, safe
+ * headers and body; a non-2xx answer exits non-zero with its `FN_*` code.
  */
 export async function logicFunctionInvoke(argv: string[]): Promise<void> {
   const { args, flags } = parseCommand(argv);
-  const target = requireArg(args[0], "function id or route path", "blocks logic function invoke <id|route/path> [--method POST] [--data '<json>'] [--query k=v]... [--header k=v]... [--anonymous]");
+  const target = requireArg(args[0], "function id or route path", "blocks logic function invoke <id|route/path> [--method POST] [--data '<json>'] [--query k=v]... [--header k=v]... [--as-impersonated]");
   const method = pickOne(stringFlag(flags, "method") || "POST", METHODS, "method");
   const body = await readBody(flags);
   if (body !== undefined && (method === "GET" || method === "HEAD")) throw new CliActionableError(`A ${method} call sends no body.`, "FN_BAD_REQUEST");
   const headers = callerHeaders(argv);
   const query = pairs(collectRepeated(argv, "query"), "query");
-  const anonymous = booleanFlag(flags, "anonymous");
+  const auth = invokeAuth(flags);
   const route = functionRoute(target, stringFlag(flags, "path") || undefined);
   const ctx = await context(flags);
 
   const answer = await fnCall(`Function '${target}'`, () => blocksRawRequest(route, {
-    functionAuth: anonymous ? "anonymous" : "project",
+    functionAuth: auth,
     runsUserFunction: true,
     ...requestContext(ctx.flags),
     projectTenantId: ctx.projectKey,
@@ -86,12 +106,12 @@ export async function logicFunctionInvoke(argv: string[]): Promise<void> {
     ...(body === undefined ? {} : { body })
   }));
 
-  const result = answerView(answer);
+  const result: AnswerView = { ...answerView(answer), ...(auth === "project" ? { warning: IMPERSONATED_TOKEN_WARNING } : {}) };
   if (answer.status >= 200 && answer.status < 300) {
     writeOutput(result, flags);
     return;
   }
-  throw invokeFailure(target, answer.statusText, result);
+  throw invokeFailure(target, answer.statusText, result, auth);
 }
 
 function callerHeaders(argv: string[]): Record<string, string> {
@@ -102,7 +122,7 @@ function callerHeaders(argv: string[]): Record<string, string> {
   return headers;
 }
 
-type AnswerView = { status: number; requestId?: string; headers: Record<string, string>; body: unknown };
+type AnswerView = { status: number; requestId?: string; headers: Record<string, string>; body: unknown; warning?: string };
 
 /** The answer as printed: status, request id, the safe headers only, and the body (JSON when it parses). */
 function answerView(answer: BlocksRawAnswer): AnswerView {
@@ -130,10 +150,13 @@ function bodyText(body: unknown, name: string): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
-function invokeFailure(target: string, statusText: string, result: AnswerView): CliActionableError {
+function invokeFailure(target: string, statusText: string, result: AnswerView, auth: "anonymous" | "project"): CliActionableError {
   const code = bodyText(result.body, "code") ?? `HTTP_${result.status}`;
   const message = bodyText(result.body, "message") ?? `${result.status} ${statusText}`;
-  const hints = [bodyText(result.body, "fix"), result.requestId ? `See the run: blocks logic function runs get ${result.requestId}` : undefined].filter(Boolean);
+  const noToken = auth === "anonymous" && result.status === 401 && NO_TOKEN_CODES.has(code)
+    ? "invoke sent no token. For a Private function, run it again with --as-impersonated (it sends your impersonated project token: read the warning in `blocks logic function invoke --help`)."
+    : undefined;
+  const hints = [bodyText(result.body, "fix"), noToken, result.requestId ? `See the run: blocks logic function runs get ${result.requestId}` : undefined].filter(Boolean);
   return new CliActionableError(`Function '${target}' answered ${result.status}: ${message}`, code, hints.length ? hints.join(" ") : undefined, result);
 }
 

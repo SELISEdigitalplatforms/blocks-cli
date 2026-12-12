@@ -698,7 +698,7 @@ blocks logic function access grant quote --role sales --yes --json         # who
 # edit files under functions-app/, then:
 blocks logic function push --dry-run --json && blocks logic function push --yes --json
 blocks logic function deploy --message "quotes v1" --yes --json            # commit + build + wait + record live
-blocks logic function invoke quotes --method POST --data '{"items":[{"sku":"A1","qty":2}]}' --json
+blocks logic function invoke quotes --method POST --data '{"items":[{"sku":"A1","qty":2}]}' --as-impersonated --json  # Private: sends your token (warning)
 blocks logic function runs list --function quote --status error --json
 blocks logic function runs get <requestId> --json && blocks logic function logs --function quote --level error --json
 blocks logic function events list --status failed --json && blocks logic function events replay <eventId> --yes --json
@@ -748,7 +748,10 @@ Rules that matter:
   `canBeCalledOverHttp` / `needsSignedInCaller`. `switches --workflow-step off` stops all such calls.
 - `ctx.*` rules and types come from the platform (`rules`, `types`); never copy them into the app.
 - App code calls functions through `@seliseblocks/client` (`blocks.logic.functions.call/invoke`), never through
-  these commands. `invoke` is for testing as the selected project (`--anonymous` = no token).
+  these commands. `invoke` is for testing: by default it sends **no token** (a Public caller), so a Private function
+  answers `401 FN_NO_TOKEN`. `--as-impersonated` sends your impersonated project token and prints a warning: the
+  function runs as you, and a function with `allowImpersonatedToken: true` receives that token and can call Blocks as
+  you until it expires. Use it only on functions you trust; never on code you have not read.
 
 ## Logic: Proxies
 

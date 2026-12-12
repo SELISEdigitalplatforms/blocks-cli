@@ -2804,11 +2804,12 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "logic",
     "summary": "Call a deployed function and print its status, headers and body.",
     "positional": "<id|route/path>",
-    "details": "Sends --method (default POST) to /api/fn/<id or route path>[/--path] with x-blocks-key = the project and the impersonated project token (Private functions), or no token with --anonymous (Public). --data/--data-file JSON body, repeatable --query k=v and --header k=v (Authorization, Cookie, x-blocks-key, x-fn-*, proxy-* refused). A non-2xx answer exits 1 with the function's FN_* code, fix and request id (`runs get <request-id>`). Real side effects.",
+    "details": "Sends --method (default POST) to /api/fn/<id or route path>[/--path] with x-blocks-key = the project and NO token by default (Public functions; --anonymous is the same). --as-impersonated sends your impersonated project token for a Private function: the function runs as you, and one with allowImpersonatedToken: true receives that token and can call Blocks as you (a warning is printed). --data/--data-file JSON body, repeatable --query k=v and --header k=v (Authorization, Cookie, x-blocks-key, x-fn-*, proxy-* refused). A non-2xx answer exits 1 with the function's FN_* code, fix and request id (`runs get <request-id>`). Real side effects.",
     "scope": "project",
     "mutating": false,
     "flags": [
       "anonymous",
+      "as-impersonated",
       "data",
       "data-file",
       "header",

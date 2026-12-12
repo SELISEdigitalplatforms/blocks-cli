@@ -1797,7 +1797,8 @@ Logic (the Blocks OS Logic area):
   blocks logic function events get|replay|delete <event-id> | events clear [--yes]
 
   blocks logic function invoke <id|route/path> [--method POST] [--path <p>] [--data '<json>']
-        [--data-file <f>] [--query k=v]... [--header k=v]... [--anonymous] [--json]
+        [--data-file <f>] [--query k=v]... [--header k=v]... [--as-impersonated] [--json]
+        (no token by default; --as-impersonated sends your project token to the function: trusted functions only)
   blocks logic function url <id|route/path> [--path <p>]
   blocks logic function send-action <id> --action <name> [--payload '<json>'] [--yes]
   blocks logic function run-schedule <id> [--index <n>] [--yes]

@@ -40,9 +40,12 @@ published), because the `logic function` family is replaced.
 - `create` and `set --visibility private` create the function's IAM permission
   (`fn::<id>::<8 random>`, group `fn`, no roles) as the console does; `access grant|revoke`
   give a role the right to call it.
-- `invoke` calls `/api/fn/<id|route>` as the selected project (or `--anonymous`), prints
-  the function's status, safe headers, body and request id; caller headers can never set
-  `Authorization`, cookies, `x-blocks-key`, `x-fn-*` or `proxy-*`.
+- `invoke` calls `/api/fn/<id|route>` with the selected project as `x-blocks-key` and **no
+  token by default**; `--as-impersonated` sends the operator's impersonated project token and
+  prints a warning (a function with `allowImpersonatedToken: true` receives it). A Private
+  function called without a token answers `FN_NO_TOKEN` with a hint to `--as-impersonated`.
+  It prints the function's status, safe headers, body and request id; caller headers can
+  never set `Authorization`, cookies, `x-blocks-key`, `x-fn-*` or `proxy-*`.
 - `types` writes the SDK declaration files the platform serves (no copy in the CLI).
 - `blocksRequest` gains a Function-service auth mode (project as `x-blocks-key`), raw text /
   bytes answers, and `blocksRawRequest`; `npm run verify:endpoints` also checks the

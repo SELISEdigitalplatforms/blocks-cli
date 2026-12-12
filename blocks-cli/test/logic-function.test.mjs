@@ -66,6 +66,9 @@ function run(args, { cwd, env }) {
 const ctx = (url) => ["--account", "alpha", "--project", PROJECT, "--api-url", url, "--json"];
 
 const OS = "/logic/v4/functionapp";
+const PROJECT_BEARER = "Bearer alpha-target-token";
+const AS_IMPERSONATED = "--as-impersonated";
+const NEEDS_TOKEN = "needs-token";
 const DEPLOY_ID = "d0123456789abcdef0123";
 const LIB_FILE = "lib/index.ts";
 const ORDERS_FILE = "functions/orders.ts";
@@ -194,6 +197,7 @@ function routes(state, options) {
     "POST /api/fn/orders": (call) => answer(200, { ok: true, got: call.body }, { "x-request-id": "req-42", "set-cookie": "session=secret" }),
     "GET /api/fn/manage/stats/daily": () => answer(200, { days: [] }),
     "GET /api/fn/flaky": () => answer(500, { code: "ORDER_STORE_DOWN", message: "The order store did not answer." }),
+    "POST /api/fn/needs-token": (call) => (call.headers.authorization ? answer(200, { ok: true }) : answer(401, { code: "FN_NO_TOKEN", message: "This function needs a signed-in caller." })),
     "POST /api/fn/own-login": () => answer(401, { code: "NOT_A_MEMBER", message: "Join the shop first." }),
     "POST /api/fn/private-one": () => answer(403, { code: "FN_FORBIDDEN", message: "Your role cannot call this function.", fix: "Ask for a role that holds fn::private-one::x.", requestId: "req-43" })
   };
@@ -264,7 +268,7 @@ test("pull writes the draft and a sync record; push sends only what changed and 
     // OS calls use the root key with the project token.
     const osCall = server.state.requests.find((r) => r.path === `${OS}/workspace`);
     assert.equal(osCall.headers["x-blocks-key"], ROOT_TENANT);
-    assert.equal(osCall.headers.authorization, "Bearer alpha-target-token");
+    assert.equal(osCall.headers.authorization, PROJECT_BEARER);
 
     await writeFile(appFile(where, LIB_FILE), "export const x = 2;\n");
     await mkdir(appFile(where, "functions/billing"), { recursive: true });
@@ -393,7 +397,7 @@ test("deploy commits the draft, waits for the build, then records the live commi
     assert.deepEqual(start.body, { commitId: "c2" });
     // The Function service takes the project as x-blocks-key.
     assert.equal(start.headers["x-blocks-key"], PROJECT);
-    assert.equal(start.headers.authorization, "Bearer alpha-target-token");
+    assert.equal(start.headers.authorization, PROJECT_BEARER);
     assert.deepEqual(state.live, { deployId: DEPLOY_ID, kind: "deploy", commitId: "c2", lockfile: "{\n  \"lockfileVersion\": 3\n}\n" });
   } finally {
     await where.server.close();
@@ -505,16 +509,47 @@ test("invoke prints the function's answer without cookies; a refusal exits 1 wit
     assert.equal(call.headers["x-trace"], "t");
     assert.equal(call.query.a, "1");
 
-    const anonymous = await fn(where, "invoke", "orders", "--anonymous");
-    assert.equal(anonymous.status, 0, anonymous.stderr);
-    assert.equal(state.requests.at(-1).headers.authorization, undefined);
-
-    const refused = await fn(where, "invoke", "private-one");
+    const refused = await fn(where, "invoke", "private-one", AS_IMPERSONATED);
     assert.equal(refused.status, 1);
     assert.equal(errorOf(refused).code, "FN_FORBIDDEN");
     assert.match(errorOf(refused).nextStep, /runs get req-43/);
 
     assert.equal(errorOf(await fn(where, "invoke", "orders", "--header", "Authorization=x")).code, "FN_BAD_REQUEST");
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("invoke sends no token by default; only --as-impersonated sends the operator's token, with a warning", async () => {
+  const where = await setup();
+  const { state } = where.server;
+  try {
+    // Default: no token, no warning; a Private function says so and the error points to the opt-in.
+    const plain = await fn(where, "invoke", "orders");
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.equal(state.requests.at(-1).headers.authorization, undefined);
+    assert.doesNotMatch(plain.stderr, /impersonated project token/);
+    const noToken = await fn(where, "invoke", NEEDS_TOKEN);
+    assert.equal(noToken.status, 1);
+    assert.equal(errorOf(noToken).code, "FN_NO_TOKEN");
+    assert.match(errorOf(noToken).nextStep, /--as-impersonated/);
+    assert.equal(state.requests.filter((r) => r.path === `/api/fn/${NEEDS_TOKEN}`).length, 1, "a missing token is never fetched and sent on a retry");
+
+    // --anonymous stays accepted and is the same as the default.
+    assert.equal((await fn(where, "invoke", "orders", "--anonymous")).status, 0);
+    assert.equal(state.requests.at(-1).headers.authorization, undefined);
+
+    // Opt-in: the token goes out and the warning names the risk.
+    const opted = await fn(where, "invoke", NEEDS_TOKEN, AS_IMPERSONATED);
+    assert.equal(opted.status, 0, opted.stderr);
+    assert.equal(state.requests.at(-1).headers.authorization, PROJECT_BEARER);
+    assert.match(JSON.parse(opted.stdout).warning, /allowImpersonatedToken/);
+    // Without --json the warning is printed on stderr.
+    const human = await run(["logic", "function", "invoke", NEEDS_TOKEN, AS_IMPERSONATED, ...ctx(where.url).filter((arg) => arg !== "--json")], { cwd: where.cwd, env: testEnv(where.configDir) });
+    assert.equal(human.status, 0, human.stderr);
+    assert.match(human.stderr, /impersonated project token/);
+
+    assert.equal(errorOf(await fn(where, "invoke", "orders", "--anonymous", AS_IMPERSONATED)).code, "FN_BAD_REQUEST");
   } finally {
     await where.server.close();
   }
@@ -526,7 +561,7 @@ test("invoke never sends a function's own 500 or 401 twice (its code would run a
   try {
     assert.equal(errorOf(await fn(where, "invoke", "flaky", "--method", "GET")).code, "ORDER_STORE_DOWN");
     assert.equal(state.requests.filter((r) => r.path === "/api/fn/flaky").length, 1);
-    assert.equal(errorOf(await fn(where, "invoke", "own-login")).code, "NOT_A_MEMBER");
+    assert.equal(errorOf(await fn(where, "invoke", "own-login", AS_IMPERSONATED)).code, "NOT_A_MEMBER");
     assert.equal(state.requests.filter((r) => r.path === "/api/fn/own-login").length, 1);
 
     const daily = await fn(where, "stats", "--daily", "--from", "2026-12-01T10:00:00Z", "--to", "2026-12-03");
