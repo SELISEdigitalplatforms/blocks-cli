@@ -96,7 +96,7 @@ async function tryCreatePermission(ctx: FnContext, functionId: string, resource:
     if (error instanceof BlocksApiError && mentionsTaken(error.body)) return false;
     if (error instanceof BlocksApiError && (error.status === 401 || error.status === 403)) {
       throw new CliActionableError("IAM refused to create the function's permission: the session needs blocks-iam::iam::mutate-permissions.", "FN_PERMISSION_MISSING",
-        "Ask an IAM admin, or create the function with --visibility public (anyone with the project key can call it).");
+        "Ask an IAM admin, or create the function with --visibility signed-in (any valid token) or public (anyone with the project key).");
     }
     throw error;
   }
@@ -162,12 +162,18 @@ function functionFiles(files: Array<{ path: string; status: string }>, id: strin
   return files.filter((file) => file.status !== "deleted" && functionIdOfPath(file.path) === id).map((file) => file.path);
 }
 
+/** `--visibility` value to the stored one: restricted is the console's name for private. */
+function visibilityOf(value: string): string {
+  const picked = pickOne(value, ["public", "signed-in", "restricted", "private"], "visibility");
+  return picked === "restricted" ? "private" : picked;
+}
+
 /** Name, visibility, triggers, routes and access resource flags of `set`. */
 function applyAccessFlags(argv: string[], flags: Record<string, string | boolean>, next: Record<string, unknown>): void {
   const name = stringFlag(flags, "name");
   if (name) next.name = name;
   const visibility = stringFlag(flags, "visibility");
-  if (visibility) next.visibility = pickOne(visibility, ["private", "public"], "visibility");
+  if (visibility) next.visibility = visibilityOf(visibility);
   const triggers = parseTriggers(listFlag(flags, "triggers"));
   if (triggers) next.triggers = triggers;
   const routes = collectRepeated(argv, "route");
@@ -195,12 +201,12 @@ function applyBehaviourFlags(flags: Record<string, string | boolean>, next: Reco
   if (impersonated !== undefined) next.allowImpersonatedToken = impersonated;
 }
 
-/** New function: `functions/[folder/]<id>.ts` plus `.blocks/functions/<id>.json`, Private (with its IAM permission) unless --visibility public. */
+/** New function: `functions/[folder/]<id>.ts` plus `.blocks/functions/<id>.json`, Restricted (stored as private, with its IAM permission) unless --visibility public or signed-in. */
 export async function logicFunctionCreate(argv: string[]): Promise<void> {
   const { args, flags } = parseCommand(argv);
-  const usage = "blocks logic function create <id> [--name <n>] [--visibility private|public] [--folder <a/b>] [--route \"GET /path\"]... [--yes]";
+  const usage = "blocks logic function create <id> [--name <n>] [--visibility restricted|signed-in|public] [--folder <a/b>] [--route \"GET /path\"]... [--yes]";
   const id = requireFunctionId(args[0], usage);
-  const visibility = pickOne(stringFlag(flags, "visibility") || "private", ["private", "public"], "visibility");
+  const visibility = visibilityOf(stringFlag(flags, "visibility") || "private");
   const folder = trimSlashes(stringFlag(flags, "folder"));
   if (folder && !validFolder(folder)) throw new CliActionableError("--folder is at most 3 folder names (letters, digits, '_', '-', '.').", "FN_BAD_REQUEST");
   const name = stringFlag(flags, "name") || undefined;
@@ -279,11 +285,11 @@ export async function logicFunctionSettings(argv: string[]): Promise<void> {
 
 /**
  * Read-merge-write of `.blocks/functions/<id>.json`: only the flags given change. --visibility private on a function
- * without a permission creates one in IAM (as the console does). --visibility public keeps the resource (no check).
+ * without a permission creates one in IAM (as the console does). --visibility public or signed-in keeps the resource (no check).
  */
 export async function logicFunctionSet(argv: string[]): Promise<void> {
   const { args, flags } = parseCommand(argv);
-  const id = requireFunctionId(args[0], "blocks logic function set <id> [--name <n>] [--visibility private|public] [--triggers http,action] [--route \"GET /p\"]... [--yes]");
+  const id = requireFunctionId(args[0], "blocks logic function set <id> [--name <n>] [--visibility restricted|signed-in|public] [--triggers http,action] [--route \"GET /p\"]... [--yes]");
   const ctx = await context(flags);
   const copy = await getWorkingCopy(ctx);
   const current = JSON.parse((await getWorkspaceFile(ctx, settingsPath(id))).content) as Record<string, unknown>;
@@ -377,7 +383,7 @@ async function changeRoleAccess(argv: string[], add: boolean): Promise<void> {
   if (!panel.registered || !permissionId || panel.archived) {
     const named = typeof panel.resource === "string" ? ` (${panel.resource})` : "";
     throw new CliActionableError(`Function '${id}' has no active IAM permission${named}.`, "FN_PERMISSION_MISSING",
-      `Make it Private (blocks logic function set ${id} --visibility private --yes), which creates the permission, then try again.`);
+      `Make it Restricted (blocks logic function set ${id} --visibility restricted --yes), which creates the permission, then try again.`);
   }
   const body = { slug: role, organizationId, [add ? "addPermissions" : "removePermissions"]: [permissionId] };
   if (booleanFlag(flags, "dry-run")) {

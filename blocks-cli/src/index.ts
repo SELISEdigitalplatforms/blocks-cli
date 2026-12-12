@@ -1761,10 +1761,11 @@ Logic (the Blocks OS Logic area):
   blocks logic function import <f.zip> [--conflicts mine|incoming|both]
                                [--remove-only-here] [--yes]   Review only without --yes.
 
-  blocks logic function create <id> [--name <n>] [--visibility private|public]
+  blocks logic function create <id> [--name <n>] [--visibility restricted|signed-in|public]
                                [--folder <a/b>] [--route "GET /path"]... [--yes]
-    functions/<id>.ts + .blocks/functions/<id>.json. Private (default) also
-    creates the IAM permission fn::<id>::<8 random> with no roles.
+    functions/<id>.ts + .blocks/functions/<id>.json. Restricted (default,
+    stored as private) also creates the IAM permission fn::<id>::<8 random> with no roles.
+    signed-in = any valid token, no permission; public = anyone with the project key.
   blocks logic function set <id> [--name] [--visibility] [--triggers http,action,websocket]
         [--route "M /p"]... [--clear-routes] [--tags a,b] [--actions a,b]
         [--skip-middleware a,b] [--rate-limit <n>|default] [--body-limit <n>|default]

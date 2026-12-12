@@ -374,6 +374,24 @@ test("create makes a Private function with its IAM permission (a taken name pick
   }
 });
 
+test("set --visibility accepts signed-in and restricted (stored as private); a bad value is refused", async () => {
+  const where = await setup();
+  const { state } = where.server;
+  try {
+    const signedIn = await fn(where, "set", "orders", "--visibility", "signed-in", "--yes");
+    assert.equal(signedIn.status, 0, signedIn.stderr);
+    const settings = JSON.parse(state.files[ORDERS_SETTINGS]);
+    assert.equal(settings.visibility, "signed-in");
+    assert.equal(settings.access.resource, "fn::orders::abcd1234", "kept");
+    const restricted = await fn(where, "set", "orders", "--visibility", "restricted", "--yes");
+    assert.equal(restricted.status, 0, restricted.stderr);
+    assert.equal(JSON.parse(state.files[ORDERS_SETTINGS]).visibility, "private");
+    assert.notEqual((await fn(where, "set", "orders", "--visibility", "friends", "--yes")).status, 0);
+  } finally {
+    await where.server.close();
+  }
+});
+
 test("set merges flags into the settings file; access grant gives a role the function's permission", async () => {
   const where = await setup();
   const { state } = where.server;

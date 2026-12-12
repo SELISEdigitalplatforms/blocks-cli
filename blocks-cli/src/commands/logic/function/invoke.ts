@@ -62,7 +62,7 @@ async function readBody(flags: Record<string, string | boolean>): Promise<unknow
 export const IMPERSONATED_TOKEN_WARNING =
   "Warning: --as-impersonated sends your impersonated project token. The function runs as you, and a function with allowImpersonatedToken: true receives this token and can call Blocks as you until it expires. Use it only for functions you trust.";
 
-/** 401 codes of the platform when a Private function got no token. */
+/** 401 codes of the platform when a Restricted or Signed-in function got no token. */
 const NO_TOKEN_CODES = new Set(["FN_NO_TOKEN", "FN_BAD_TOKEN"]);
 
 /** How `invoke` authenticates: no token by default; the operator's impersonated token only on --as-impersonated. */
@@ -154,7 +154,7 @@ function invokeFailure(target: string, statusText: string, result: AnswerView, a
   const code = bodyText(result.body, "code") ?? `HTTP_${result.status}`;
   const message = bodyText(result.body, "message") ?? `${result.status} ${statusText}`;
   const noToken = auth === "anonymous" && result.status === 401 && NO_TOKEN_CODES.has(code)
-    ? "invoke sent no token. For a Private function, run it again with --as-impersonated (it sends your impersonated project token: read the warning in `blocks logic function invoke --help`)."
+    ? "invoke sent no token. For a Restricted or Signed-in function, run it again with --as-impersonated (it sends your impersonated project token: read the warning in `blocks logic function invoke --help`)."
     : undefined;
   const hints = [bodyText(result.body, "fix"), noToken, result.requestId ? `See the run: blocks logic function runs get ${result.requestId}` : undefined].filter(Boolean);
   return new CliActionableError(`Function '${target}' answered ${result.status}: ${message}`, code, hints.length ? hints.join(" ") : undefined, result);
@@ -169,8 +169,8 @@ export async function logicFunctionUrl(argv: string[]): Promise<void> {
   const base = trimSlashes(requestContext(flags).apiUrl ?? profile.apiUrl);
   writeOutput({
     url: `${base}${functionRoute(target, stringFlag(flags, "path") || undefined)}`,
-    headers: { "x-blocks-key": projectKey, Authorization: "Bearer <the caller's Blocks token> (Private functions only)" },
-    note: "A Private function needs a signed-in caller whose role holds its permission; a Public one takes the project key alone."
+    headers: { "x-blocks-key": projectKey, Authorization: "Bearer <the caller's Blocks token> (Restricted and Signed-in functions)" },
+    note: "A Restricted function needs a signed-in caller whose role holds its permission; a Signed-in one needs any valid token; a Public one takes the project key alone."
   }, flags);
 }
 

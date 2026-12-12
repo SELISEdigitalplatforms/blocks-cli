@@ -2589,7 +2589,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "logic",
     "summary": "Create a function: code file plus settings file in the draft.",
     "positional": "<id>",
-    "details": "Writes functions/[--folder/]<id>.ts (a starter FnHandler) and .blocks/functions/<id>.json ({visibility, triggers:[http], routes?}) through /logic/v4/functionapp/workspace/changes. Id: lower-case letters, digits, '-' (file name, unique). Private (default) first creates the IAM permission fn::<id>::<8 random> via /iam/v4/iam/permissions/create (type Endpoint, group fn, no roles: nobody can call until a role gets it) and stores it as access.resource. --visibility public: anyone with the project key can call it. Mutating unless --dry-run.",
+    "details": "Writes functions/[--folder/]<id>.ts (a starter FnHandler) and .blocks/functions/<id>.json ({visibility, triggers:[http], routes?}) through /logic/v4/functionapp/workspace/changes. Id: lower-case letters, digits, '-' (file name, unique). Restricted (default, stored as private) first creates the IAM permission fn::<id>::<8 random> via /iam/v4/iam/permissions/create (type Endpoint, group fn, no roles: nobody can call until a role gets it) and stores it as access.resource. --visibility signed-in: any valid token of the project, no permission. --visibility public: anyone with the project key can call it. Mutating unless --dry-run.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -3049,7 +3049,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "logic",
     "summary": "Change a function's settings (read-merge-write).",
     "positional": "<id>",
-    "details": "Reads .blocks/functions/<id>.json, changes only the flags given and writes it back via /logic/v4/functionapp/workspace/changes (OS validates it strictly at save). --visibility private on a function without access.resource creates its IAM permission (as `create`). --rate-limit/--body-limit 'default' removes the value. --invalid-token anonymous needs public. Not live until deploy. Mutating unless --dry-run.",
+    "details": "Reads .blocks/functions/<id>.json, changes only the flags given and writes it back via /logic/v4/functionapp/workspace/changes (OS validates it strictly at save). --visibility restricted (or private) on a function without access.resource creates its IAM permission (as `create`). --rate-limit/--body-limit 'default' removes the value. --invalid-token anonymous needs public. --visibility signed-in needs no permission. Not live until deploy. Mutating unless --dry-run.",
     "scope": "project",
     "mutating": true,
     "flags": [

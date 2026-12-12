@@ -720,10 +720,12 @@ export default quote;
 
 Rules that matter:
 
-- **Public vs Private.** Public: anyone with the project key may call it (`x-blocks-key` only). Private (default):
+- **Public vs Signed-in vs Restricted.** Public: anyone with the project key may call it (`x-blocks-key` only).
+  Signed-in: any valid token of the project (user or client credentials), no permission check, no IAM permission.
+  Restricted (stored as `private`, `--visibility restricted|private`; default):
   the caller needs a Blocks token and a role that holds the function's IAM permission `fn::<id>::<8 random>`
   (`create`/`set --visibility private` make it, with no roles; grant one with `access grant`). A deploy is refused
-  with `FN_PERMISSION_MISSING` while a Private function's permission is missing in IAM. A changed role needs a new token.
+  with `FN_PERMISSION_MISSING` while a Restricted function's permission is missing in IAM. A changed role needs a new token.
 - **Draft safety.** `push` sends only files that differ, in batches (200 changes / 2 MiB), and refuses with
   `FN_CONFLICT` a file that changed on the server and locally since the last `pull` (`--force` overwrites). A folder
   that was never pulled (no `.blocks-sync.json`) may not overwrite server files: `FN_NO_SYNC_BASE` (pull into an empty
