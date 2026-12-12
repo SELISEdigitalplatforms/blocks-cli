@@ -725,7 +725,9 @@ Rules that matter:
   (`create`/`set --visibility private` make it, with no roles; grant one with `access grant`). A deploy is refused
   with `FN_PERMISSION_MISSING` while a Private function's permission is missing in IAM. A changed role needs a new token.
 - **Draft safety.** `push` sends only files that differ, in batches (200 changes / 2 MiB), and refuses with
-  `FN_CONFLICT` a file that changed on the server and locally since the last `pull` (`--force` overwrites). A file is
+  `FN_CONFLICT` a file that changed on the server and locally since the last `pull` (`--force` overwrites). A folder
+  that was never pulled (no `.blocks-sync.json`) may not overwrite server files: `FN_NO_SYNC_BASE` (pull into an empty
+  folder first; `--force` overwrites and lists them). A file is
   at most 512 KiB; the workspace at most 2000 files / 10 MiB. A failed batch names `applied` / `notApplied`; run
   `push` again. A commit that meets someone else's change merges; a conflict fails with `FN_MERGE_CONFLICT`
   (`conflicts <path>`, fix, push, commit).

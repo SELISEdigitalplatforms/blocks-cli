@@ -13,6 +13,7 @@ import {
   getWorkspaceFile,
   mergeHead,
   planPush,
+  type PushPlan,
   readLocalWorkspace,
   readSync,
   requireArg,
@@ -154,7 +155,9 @@ function mergePulled(
 
 /**
  * Sends local changes to the draft in batches (at most 200 changes and 2 MiB each), then optionally commits.
- * Refuses files that changed on the server since the last pull and here too, unless --force.
+ * Refuses files that changed on the server since the last pull and here too, unless --force. Without a sync record
+ * nothing tells local edits from server changes: a push that would overwrite or delete server files is refused
+ * (FN_NO_SYNC_BASE) unless --force, and then the output lists every server file it overwrites.
  */
 export async function logicFunctionPush(argv: string[]): Promise<void> {
   const { flags } = parseCommand(argv);
@@ -171,7 +174,7 @@ export async function logicFunctionPush(argv: string[]): Promise<void> {
   const { files, ignored } = await readLocalWorkspace(dir);
   const copy = await getWorkingCopy(ctx);
   const plan = planPush(files, copy.files, sync, deleteMissing);
-  if (plan.conflicts.length > 0 && !force) throw conflictError(plan.conflicts);
+  const overwrites = refuseUnsafePush(dir, plan, copy, sync, force);
 
   const summary = {
     dir,
@@ -182,7 +185,8 @@ export async function logicFunctionPush(argv: string[]): Promise<void> {
     onlyOnServer: plan.onlyOnServer,
     ignored,
     batches: batchOps(plan.ops).length,
-    commit
+    commit,
+    ...(overwrites.length > 0 ? { overwrites } : {})
   };
   if (booleanFlag(flags, "dry-run")) {
     writeOutput({ dryRun: true, ...summary }, flags);
@@ -194,7 +198,7 @@ export async function logicFunctionPush(argv: string[]): Promise<void> {
   }
 
   const andCommit = commit ? " and commit" : "";
-  await confirmMutation(flags, `Push ${plan.ops.length} change(s) from ${dir} to the functions draft of project ${ctx.projectKey}${andCommit}.`);
+  await confirmMutation(flags, `Push ${plan.ops.length} change(s) from ${dir} to the functions draft of project ${ctx.projectKey}${andCommit}.${overwriteNote(overwrites)}`);
   const result = await sendBatches(ctx, copy.version, batchOps(plan.ops));
   const done = commit ? requireCommitted(await commitWorkspace(ctx, result.version, message)) : undefined;
   const version = done?.version ?? result.version;
@@ -204,6 +208,36 @@ export async function logicFunctionPush(argv: string[]): Promise<void> {
   for (const [path, content] of files) hashes[path] = sha256(content);
   await writeSync(dir, { project: ctx.projectKey, version, baseCommitId: copy.baseCommitId, files: hashes });
   writeOutput({ ...summary, pushed: true, version, findings: result.findings, ...(done ? { commit: done.commit } : {}) }, flags);
+}
+
+/**
+ * Throws FN_CONFLICT (changed here and on the server since the pull) or FN_NO_SYNC_BASE (no sync record and the push
+ * would overwrite or delete server files) unless --force. Returns the server files a push without a sync record overwrites.
+ */
+function refuseUnsafePush(dir: string, plan: PushPlan, copy: WorkingCopy, sync: SyncRecord | undefined, force: boolean): string[] {
+  if (plan.conflicts.length > 0 && !force) throw conflictError(plan.conflicts);
+  const overwrites = sync ? [] : serverFilesChanged(plan, copy);
+  if (overwrites.length > 0 && !force) throw noSyncBaseError(dir, overwrites);
+  return overwrites;
+}
+
+function overwriteNote(overwrites: string[]): string {
+  return overwrites.length > 0 ? ` It overwrites ${overwrites.length} server file(s) with no sync record: ${overwrites.join(", ")}.` : "";
+}
+
+/** Server files the push would change or delete (a put on a path the draft has, or a delete). */
+function serverFilesChanged(plan: PushPlan, copy: WorkingCopy): string[] {
+  const onServer = new Set(copy.files.filter((file) => file.status !== "deleted").map((file) => file.path));
+  return plan.ops.filter((op) => op.op === "delete" || onServer.has(op.path)).map((op) => op.path);
+}
+
+function noSyncBaseError(dir: string, overwrites: string[]): CliActionableError {
+  return new CliActionableError(
+    `${dir} has no ${SYNC_FILE} (it was never pulled here), so a push cannot tell your edits from changes on the server. It would overwrite ${overwrites.length} server file(s): ${overwrites.join(", ")}.`,
+    "FN_NO_SYNC_BASE",
+    "Pull into an empty folder first (`blocks logic function pull --dir <new folder>`), copy your edits in, then push from there. Or pass --force to overwrite these server files.",
+    { overwrites }
+  );
 }
 
 function conflictError(conflicts: string[]): CliActionableError {

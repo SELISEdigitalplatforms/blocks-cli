@@ -2,6 +2,7 @@ import { booleanFlag, stringFlag } from "../../../lib/args.js";
 import { confirmMutation } from "../../../lib/confirm.js";
 import { CliActionableError } from "../../../lib/errors.js";
 import {
+  type AppSettings,
   configStatus,
   type FnContext,
   FUNCTION_ID,
@@ -67,6 +68,28 @@ function pauseMessage(pause: boolean, projectKey: string, id: string | undefined
   return `${action} the whole function app of project ${projectKey}${effect}.`;
 }
 
+/** Tries of one list change before FN_CONFLICT is shown (each try reads the settings again). */
+const LIST_CHANGE_TRIES = 3;
+
+/**
+ * Adds or removes one name in a settings list. The PUT replaces the whole list, so it carries the version it was read
+ * at: a change made meanwhile (the console, another terminal) answers 409 FN_CONFLICT and this one is made again on a
+ * fresh read (at most 3 tries) instead of writing over it. A name already in the wanted state writes nothing.
+ */
+async function changeNameList(ctx: FnContext, field: "pausedFunctions" | "secretNames", name: string, add: boolean): Promise<AppSettings> {
+  for (let attempt = 1; ; attempt += 1) {
+    const current = await getAppSettings(ctx);
+    if (current[field].includes(name) === add) return current;
+    const names = (add ? [...current[field], name] : current[field].filter((item) => item !== name)).sort((a, b) => a.localeCompare(b));
+    const list = field === "pausedFunctions" ? { pausedFunctions: names } : { secretNames: names };
+    try {
+      return await updateAppSettings(ctx, { ...list, expectedVersion: current.version });
+    } catch (error) {
+      if (attempt >= LIST_CHANGE_TRIES || !(error instanceof CliActionableError && error.code === "FN_CONFLICT")) throw error;
+    }
+  }
+}
+
 async function changePause(argv: string[], pause: boolean): Promise<void> {
   const { args, flags } = parseCommand(argv);
   const verb = pause ? "pause" : "resume";
@@ -84,13 +107,7 @@ async function changePause(argv: string[], pause: boolean): Promise<void> {
     writeOutput({ app: pause ? "paused" : "resumed", status: await serviceRead(ctx, "status") }, flags);
     return;
   }
-  // Settings PUT has no version: read fresh, change one name, write the whole list, then read back to confirm.
-  const current = await getAppSettings(ctx);
-  const names = new Set(current.pausedFunctions);
-  if (pause) names.add(id);
-  else names.delete(id);
-  await updateAppSettings(ctx, { pausedFunctions: [...names].sort((a, b) => a.localeCompare(b)) });
-  const after = await getAppSettings(ctx);
+  const after = await changeNameList(ctx, "pausedFunctions", id, pause);
   writeOutput({ functionId: id, paused: after.pausedFunctions.includes(id), pausedFunctions: after.pausedFunctions }, flags);
 }
 
@@ -206,12 +223,7 @@ async function changeSecretName(argv: string[], allow: boolean): Promise<void> {
     return;
   }
   await confirmMutation(flags, allow ? `Let functions read secret '${name}'.` : `Stop functions reading secret '${name}'.`);
-  const current = await getAppSettings(ctx);
-  const names = new Set(current.secretNames);
-  if (allow) names.add(name);
-  else names.delete(name);
-  await updateAppSettings(ctx, { secretNames: [...names].sort((a, b) => a.localeCompare(b)) });
-  const after = await getAppSettings(ctx);
+  const after = await changeNameList(ctx, "secretNames", name, allow);
   const status = allow ? await configStatus(ctx, [], [name]) : undefined;
   writeOutput({ name, allowed: after.secretNames.includes(name), ...(status ? { status } : {}) }, flags);
 }

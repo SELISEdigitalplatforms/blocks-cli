@@ -2870,7 +2870,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "logic",
     "summary": "Pause one function, or the whole app with --all.",
     "positional": "<id>",
-    "details": "One function: adds it to pausedFunctions (/logic/v4/functionapp/settings, read fresh then written, then read back); calls answer FN_FUNCTION_PAUSED. --all: POSTs /api/fn/manage/pause; calls answer FN_TENANT_PAUSED and background work waits. Mutating unless --dry-run.",
+    "details": "One function: adds it to pausedFunctions (/logic/v4/functionapp/settings: read fresh, written with expectedVersion; a change made meanwhile is kept and the write is made again, at most 3 tries, then FN_CONFLICT); calls answer FN_FUNCTION_PAUSED. --all: POSTs /api/fn/manage/pause; calls answer FN_TENANT_PAUSED and background work waits. Mutating unless --dry-run.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -2895,7 +2895,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "logic function push",
     "family": "logic",
     "summary": "Send local changes to the functions draft (and optionally commit).",
-    "details": "Compares --dir with the draft by SHA-256 and POSTs /logic/v4/functionapp/workspace/changes in batches of at most 200 changes and 2 MiB, each on the version the last one returned. Deletes only files the last pull wrote and you removed (--delete-missing deletes every server file missing here). Refuses with FN_CONFLICT when a file changed on the server and here since the pull (--force overwrites). Files are at most 512 KiB (FN_TOO_LARGE, nothing sent); paths outside the workspace layout are listed as ignored. A failed batch stops the push and names applied/notApplied files. --commit commits afterwards (FN_MERGE_CONFLICT when the merge conflicts). Mutating unless --dry-run.",
+    "details": "Compares --dir with the draft by SHA-256 and POSTs /logic/v4/functionapp/workspace/changes in batches of at most 200 changes and 2 MiB, each on the version the last one returned. Deletes only files the last pull wrote and you removed (--delete-missing deletes every server file missing here). Refuses with FN_CONFLICT when a file changed on the server and here since the pull (--force overwrites). Without a sync record (the folder was never pulled) a push that would overwrite or delete server files is refused with FN_NO_SYNC_BASE (pull into an empty folder first); --force overwrites them and the output lists them in `overwrites`. Files are at most 512 KiB (FN_TOO_LARGE, nothing sent); paths outside the workspace layout are listed as ignored. A failed batch stops the push and names applied/notApplied files. --commit commits afterwards (FN_MERGE_CONFLICT when the merge conflicts). Mutating unless --dry-run.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -2934,7 +2934,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "logic function rollback",
     "family": "logic",
     "summary": "Go back to the previous successful build.",
-    "details": "POSTs /api/fn/manage/rollback, waits like `deploy` and records the result in Blocks OS. FN_NO_PREVIOUS_VERSION / FN_ROLLBACK_UNAVAILABLE when there is nothing to go back to. Mutating unless --dry-run.",
+    "details": "POSTs /api/fn/manage/rollback, waits like `deploy` and records the result in Blocks OS. FN_NO_PREVIOUS_VERSION / FN_ROLLBACK_UNAVAILABLE when there is nothing to go back to. Published workflows are checked like a deploy: FN_DEPLOY_FUNCTION_IN_USE when a Function step calls a function the previous build does not have, FN_DEPLOY_WORKFLOWS_UNAVAILABLE (retry) when they cannot be read, FN_DEPLOY_STEP_WARNING warnings in the result. Mutating unless --dry-run.",
     "scope": "project",
     "mutating": true,
     "flags": [
@@ -3007,7 +3007,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "logic",
     "summary": "Let functions read a secret with ctx.secrets.get.",
     "positional": "<name>",
-    "details": "Adds the name to secretNames (PUT /logic/v4/functionapp/settings, read fresh then read back) and shows its status. Create the secret itself with `blocks secrets`. Mutating unless --dry-run.",
+    "details": "Adds the name to secretNames (PUT /logic/v4/functionapp/settings, read fresh and written with expectedVersion like `pause`) and shows its status. Create the secret itself with `blocks secrets`. Mutating unless --dry-run.",
     "scope": "project",
     "mutating": true,
     "flags": []

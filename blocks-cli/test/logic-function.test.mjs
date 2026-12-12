@@ -120,7 +120,16 @@ function commit(state, call) {
   return answer(200, { committed: true, commit: { id: state.head, message: call.body.message, createdAt: "2026-12-11T00:00:00Z", fileCount: 3 }, conflicts: [], version: state.version });
 }
 
-function putSettings(state, body) {
+function putSettings(state, options, body) {
+  // A console edit lands between the CLI's read and its write (once per `settingsRaces`).
+  if (state.races < (options.settingsRaces ?? 0)) {
+    state.races += 1;
+    state.settings.pausedFunctions = [...state.settings.pausedFunctions, `console-${state.races}`];
+    state.settings.version += 1;
+  }
+  if (body.expectedVersion !== undefined && body.expectedVersion !== state.settings.version) {
+    return answer(409, { code: "FN_CONFLICT", message: "The settings changed since you loaded them; reload and try again." });
+  }
   if (body.pausedFunctions) state.settings.pausedFunctions = body.pausedFunctions;
   if (body.secretNames) state.settings.secretNames = body.secretNames;
   if (body.webSocketsEnabled !== undefined) state.settings.webSocketsEnabled = body.webSocketsEnabled;
@@ -169,7 +178,8 @@ function routes(state, options) {
     [`POST ${OS}/workspace/changes`]: (call) => changes(state, options, call),
     [`POST ${OS}/workspace/commit`]: (call) => commit(state, call),
     [`GET ${OS}/settings`]: () => answer(200, state.settings),
-    [`PUT ${OS}/settings`]: (call) => putSettings(state, call.body),
+    [`PUT ${OS}/settings`]: (call) => putSettings(state, options, call.body),
+    [`GET ${OS}/config-status`]: () => answer(200, { config: {}, secrets: {} }),
     [`POST ${OS}/live`]: (call) => {
       if (options.liveFails) return answer(400, { code: "FN_BAD_REQUEST", message: "Live record refused." });
       state.live = call.body;
@@ -214,7 +224,8 @@ async function startServer(options = {}) {
     deploys: {},
     deployPolls: 0,
     settings: { tenantId: PROJECT, version: 1, config: { REGION: "eu" }, secretNames: [], pausedFunctions: [], deployedCommitId: "c0", previousCommitId: null, webSocketsEnabled: true, workflowStepEnabled: true },
-    permissionTries: 0
+    permissionTries: 0,
+    races: 0
   };
   const table = routes(state, options);
   const server = createServer(async (request, response) => {
@@ -620,4 +631,78 @@ test("a network failure is a network_error, and unknown flags fail under strict 
   assert.equal(result.status, 1);
   assert.equal(errorOf(result).code, "network_error");
   assert.equal(errorOf(await fn(where, "files", "--bogus", "1")).code, "unknown_flag");
+});
+
+test("push without a sync record refuses to overwrite server files (FN_NO_SYNC_BASE); --force overwrites and lists them", async () => {
+  const where = await setup();
+  const { server } = where;
+  try {
+    await mkdir(appFile(where, "lib"), { recursive: true });
+    await writeFile(appFile(where, LIB_FILE), "export const x = 'mine';\n");
+    await writeFile(appFile(where, "lib/new.ts"), "export const y = 1;\n");
+    const refused = await fn(where, "push", "--yes");
+    assert.equal(refused.status, 1);
+    const error = errorOf(refused);
+    assert.equal(error.code, "FN_NO_SYNC_BASE");
+    assert.deepEqual(error.errors.overwrites, [LIB_FILE]);
+    assert.match(error.nextStep, /pull --dir/);
+    assert.match(error.nextStep, /--force/);
+    assert.equal(server.state.requests.filter((r) => r.path.endsWith(CHANGES_PATH)).length, 0, "nothing sent");
+    assert.equal(server.state.files[LIB_FILE], START_FILES[LIB_FILE]);
+
+    const forced = await fn(where, "push", "--force", "--yes");
+    assert.equal(forced.status, 0, forced.stderr);
+    assert.deepEqual(JSON.parse(forced.stdout).overwrites, [LIB_FILE]);
+    assert.equal(server.state.files[LIB_FILE], "export const x = 'mine';\n");
+  } finally {
+    await server.close();
+  }
+});
+
+test("push without a sync record that only adds new files is not refused", async () => {
+  const where = await setup();
+  try {
+    await mkdir(appFile(where, "lib"), { recursive: true });
+    await writeFile(appFile(where, "lib/new.ts"), "export const y = 1;\n");
+    const pushed = await fn(where, "push", "--yes");
+    assert.equal(pushed.status, 0, pushed.stderr);
+    assert.equal(where.server.state.files["lib/new.ts"], "export const y = 1;\n");
+    assert.equal(where.server.state.files[LIB_FILE], START_FILES[LIB_FILE]);
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("pause and secrets allow send the settings version: a concurrent console edit is kept, not overwritten", async () => {
+  const where = await setup({ settingsRaces: 1 });
+  const { state } = where.server;
+  try {
+    const paused = await fn(where, "pause", "orders", "--yes");
+    assert.equal(paused.status, 0, paused.stderr);
+    assert.deepEqual(state.settings.pausedFunctions, ["console-1", "orders"]);
+    const puts = state.requests.filter((r) => r.method === "PUT" && r.path === `${OS}/settings`);
+    assert.equal(puts.length, 2, "the stale write was refused, then made again on a fresh read");
+    assert.equal(puts[0].body.expectedVersion, 1);
+    assert.equal(puts[1].body.expectedVersion, 2);
+
+    const allowed = await fn(where, "secrets", "allow", "STRIPE_KEY", "--yes");
+    assert.equal(allowed.status, 0, allowed.stderr);
+    assert.deepEqual(state.settings.secretNames, ["STRIPE_KEY"]);
+    assert.equal(state.requests.filter((r) => r.method === "PUT" && r.path === `${OS}/settings`).at(-1).body.expectedVersion, 3);
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("a settings list change still refused after 3 tries exits with FN_CONFLICT and writes nothing", async () => {
+  const where = await setup({ settingsRaces: 3 });
+  const { state } = where.server;
+  try {
+    const refused = await fn(where, "pause", "orders", "--yes");
+    assert.equal(refused.status, 1);
+    assert.equal(errorOf(refused).code, "FN_CONFLICT");
+    assert.ok(!state.settings.pausedFunctions.includes("orders"));
+  } finally {
+    await where.server.close();
+  }
 });

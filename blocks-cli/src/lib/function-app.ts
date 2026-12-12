@@ -307,12 +307,16 @@ export function getAppSettings(ctx: FnContext): Promise<AppSettings> {
   }));
 }
 
-/** `PUT functionapp/settings`: a field left out (null) is kept; a list that is sent replaces the stored list. */
+/**
+ * `PUT functionapp/settings`: a field left out (null) is kept; a list that is sent replaces the stored list. With
+ * `expectedVersion` a newer stored version answers 409 FN_CONFLICT and nothing is written.
+ */
 export function updateAppSettings(ctx: FnContext, change: {
   secretNames?: string[];
   pausedFunctions?: string[];
   webSocketsEnabled?: boolean;
   workflowStepEnabled?: boolean;
+  expectedVersion?: number;
 }): Promise<AppSettings> {
   return fnCall("Function settings", () => blocksRequest<AppSettings>(`${FUNCTION_APP_API}/settings`, {
     impersonatedProjectAuth: true,
