@@ -81,6 +81,17 @@ test("functions.invoke maps the platform error body to BlocksFunctionError", asy
   });
 });
 
+test("a 503 that needs someone to act (paused, not set up) is not retryable", async () => {
+  for (const code of ["FN_TENANT_PAUSED", "FN_FUNCTION_PAUSED", "FN_PROJECT_NOT_READY"]) {
+    const { blocks } = client(() => json({ code, message: "Stopped", fix: "Ask the owner", requestId: "req-p" }, 503, { "retry-after": "5" }));
+    await assert.rejects(blocks.logic.functions.call("fn-1"), (error) => {
+      assert.equal(error.code, code);
+      assert.equal(error.retryable, false, code);
+      return true;
+    });
+  }
+});
+
 test("a 503 FN_WAKING or 429 is retryable and carries Retry-After", async () => {
   const waking = { code: "FN_WAKING", message: "Starting", fix: "Retry in a few seconds", requestId: "req-w" };
   const { blocks } = client(() => json(waking, 503, { "retry-after": "5" }));

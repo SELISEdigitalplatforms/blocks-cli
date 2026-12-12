@@ -166,8 +166,8 @@ Only run the real mutation with `--yes` after the user approves the exact action
 Write it as a Blocks function, not as a server in the app. Follow "Logic: Functions" in `blocks-cli/AGENT_GUIDE.md`:
 
 ```bash
-blocks logic function pull --json
-blocks logic function create <id> --yes --json
+blocks logic function create <id> --yes --json   # a new function is made in the server draft
+blocks logic function pull --json                 # then fetch the draft (the new files too), edit, and push back
 blocks logic function push --dry-run --json
 blocks logic function deploy --yes --json
 blocks logic function invoke <id> --data '{}' --json

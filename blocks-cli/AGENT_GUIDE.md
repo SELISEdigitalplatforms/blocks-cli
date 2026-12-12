@@ -691,9 +691,9 @@ package.json                     npm packages
 Build, test, deploy, debug:
 
 ```bash
-blocks logic function pull --json                       # draft -> ./functions-app (+ .blocks-sync.json)
+blocks logic function create quote --route "POST /quotes" --yes --json     # new function, made in the server draft; Private by default (IAM permission fn::quote::<8>)
+blocks logic function pull --json                       # draft -> ./functions-app (+ .blocks-sync.json); pull after create so the new files are local
 blocks logic function types --json                      # FnHandler + ctx.* types from the platform -> functions-app/.blocks-types
-blocks logic function create quote --route "POST /quotes" --yes --json     # Private by default (IAM permission fn::quote::<8>)
 blocks logic function access grant quote --role sales --yes --json         # who may call a Private function
 # edit files under functions-app/, then:
 blocks logic function push --dry-run --json && blocks logic function push --yes --json

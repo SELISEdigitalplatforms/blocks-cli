@@ -23,12 +23,24 @@ export class CliActionableError extends Error {
 export class BlocksApiError extends Error {
   readonly status: number;
   readonly body: unknown;
+  /** Seconds the server asked to wait (`Retry-After`), when it said and the value is readable. */
+  readonly retryAfterSeconds?: number;
 
-  constructor(message: string, status: number, body: unknown) {
+  constructor(message: string, status: number, body: unknown, retryAfterSeconds?: number) {
     super(message);
     this.status = status;
     this.body = body;
+    if (retryAfterSeconds !== undefined) this.retryAfterSeconds = retryAfterSeconds;
   }
+}
+
+/** `Retry-After` as seconds (digits, or an HTTP date); undefined when absent or unreadable. */
+export function retryAfterOf(headers: Headers): number | undefined {
+  const raw = headers.get("retry-after")?.trim();
+  if (!raw) return undefined;
+  if (/^\d+$/.test(raw)) return Number(raw);
+  const at = /[a-z]/i.test(raw) ? Date.parse(raw) : Number.NaN;
+  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - Date.now()) / 1000));
 }
 
 /**

@@ -121,6 +121,7 @@ function apiFailure(error: BlocksApiError, subject: string): CliActionableError 
   const requestId = textField(body, "requestId");
   if (requestId) details.requestId = requestId;
   if (active) details.activeDeploy = active;
+  if (error.retryAfterSeconds !== undefined) details.retryAfterSeconds = error.retryAfterSeconds;
   return new CliActionableError(`${subject}: ${message}`, code, fixFor(code, textField(body, "fix"), active), details);
 }
 
@@ -558,38 +559,63 @@ const TERMINAL = new Set(["succeeded", "failed", "superseded", "cancelled"]);
 
 const sleep = (ms: number) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 
-/** Polls a deploy until it ends or the time is up (then FN_DEPLOY_WAIT_TIMEOUT: the deploy keeps going). */
+const MAX_POLL_BACKOFF_MS = 30_000;
+const MAX_RETRY_AFTER_MS = 120_000;
+/** Answers that only mean "busy or not reachable now": the deploy goes on, so the wait keeps asking. */
+const BUSY_STATUSES = new Set([429, 502, 503, 504]);
+
+/** The failure to keep polling through (network drop, 429, 502-504), with the wait the server asked for; else undefined. */
+function pollRetryOf(error: unknown): { retryAfterMs?: number; text: string } | undefined {
+  if (!(error instanceof CliActionableError)) return undefined;
+  const details = isRecord(error.errors) ? error.errors : {};
+  const status = typeof details.status === "number" ? details.status : 0;
+  if (error.code !== "network_error" && !BUSY_STATUSES.has(status)) return undefined;
+  const seconds = typeof details.retryAfterSeconds === "number" ? details.retryAfterSeconds : undefined;
+  return { ...(seconds === undefined ? {} : { retryAfterMs: Math.min(seconds * 1000, MAX_RETRY_AFTER_MS) }), text: error.message };
+}
+
+/**
+ * Polls a deploy until it ends or the time is up (then FN_DEPLOY_WAIT_TIMEOUT: the deploy keeps going). A network drop,
+ * 429 or 502-504 (also a paused or waking project) does not stop it: it waits longer each time (up to 30 s) and at least
+ * the `Retry-After` the server sent. Any other failure (401, 403, 404, ...) stops it.
+ */
 export async function waitForDeploy(ctx: FnContext, deployId: string, timeoutSeconds: number, intervalMs: number): Promise<DeployRecord> {
   const deadline = Date.now() + timeoutSeconds * 1000;
-  let networkFailures = 0;
+  let busyAnswers = 0;
+  let lastProblem: string | undefined;
   for (;;) {
     let record: DeployRecord | undefined;
+    let pause = intervalMs;
     try {
       record = await getDeploy(ctx, deployId);
-      networkFailures = 0;
+      busyAnswers = 0;
+      lastProblem = undefined;
     } catch (error) {
-      // A short network drop or a 5xx while polling does not mean the deploy failed.
-      const code = error instanceof CliActionableError ? error.code : "";
-      networkFailures += 1;
-      if ((code !== "network_error" && code !== "FN_UNAVAILABLE") || networkFailures > 5) throw error;
+      const retry = pollRetryOf(error);
+      if (!retry) throw error;
+      busyAnswers += 1;
+      lastProblem = retry.text;
+      pause = Math.max(retry.retryAfterMs ?? 0, Math.min(intervalMs * 2 ** busyAnswers, MAX_POLL_BACKOFF_MS));
     }
     if (record && TERMINAL.has(record.status)) return record;
     if (Date.now() >= deadline) {
       throw new CliActionableError(
-        `Deploy ${deployId} is still ${record?.status ?? "running"} (${record?.stage ?? "unknown stage"}) after ${timeoutSeconds}s. It keeps going on the server.`,
+        `Deploy ${deployId} is still ${record?.status ?? "running"} (${record?.stage ?? "unknown stage"}) after ${timeoutSeconds}s. It keeps going on the server.${lastProblem ? ` Last answer: ${lastProblem}` : ""}`,
         "FN_DEPLOY_WAIT_TIMEOUT",
         `Follow it with \`blocks logic function deploys wait ${deployId}\` (that also records the result), or cancel it with \`blocks logic function deploys cancel ${deployId} --yes\`.`,
         { deployId, status: record?.status, stage: record?.stage, queuePosition: record?.queuePosition }
       );
     }
-    await sleep(intervalMs);
+    await sleep(Math.min(pause, Math.max(0, deadline - Date.now())));
   }
 }
 
 /**
  * After a succeeded deploy or rollback, OS must learn the live commit (`POST functionapp/live`): Actions route by
  * it, and function permissions are reconciled there. A repeat for the same deploy changes nothing. Retried after
- * 1 s, 3 s and 10 s on a network error, 5xx, 409 or 429 (a 400/404 is final), as the console does.
+ * 1 s, 3 s and 10 s on a network error, 5xx, 409 or 429 (a 400/404 is final), as the console does; when it still
+ * fails it throws, and `finish` (deploy.ts) turns that into a warning: the deploy itself is live and good, so the
+ * command exits 0 and says to run `deploys wait <id>` (it records an ended deploy).
  */
 export async function recordLive(ctx: FnContext, record: DeployRecord, delays: number[] = [1000, 3000, 10000]): Promise<{ recorded: boolean; commitId?: string; reason?: string }> {
   const commitId = await commitOfDeploy(ctx, record);

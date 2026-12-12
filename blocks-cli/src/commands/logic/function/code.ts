@@ -105,6 +105,28 @@ async function tryCreatePermission(ctx: FnContext, functionId: string, resource:
   throw new CliActionableError(`IAM refused the permission ${resource}: ${JSON.stringify(answer.errors ?? null)}`, "FN_PERMISSION_MISSING");
 }
 
+/**
+ * The function was not written, so the permission made for it must not stay in IAM (an orphan nobody asked for).
+ * Best effort: IAM archives it (`DELETE permissions/{id}`, found by its resource); when that fails, the original error
+ * stays and a warning names the permission so it can be removed by hand.
+ */
+async function dropCreatedPermission(ctx: FnContext, resource: string, cause: unknown): Promise<void> {
+  const common = { impersonatedProjectAuth: true, ...requestContext(ctx.flags), projectTenantId: ctx.projectKey } as const;
+  try {
+    const found = await blocksRequest<{ data?: Array<{ itemId?: string; resource?: string }> }>("/iam/v4/iam/permissions", {
+      ...common,
+      body: { page: 0, pageSize: 5, filter: { search: "", isBuiltIn: "", resources: [resource], isArchived: false }, roles: [] }
+    });
+    const itemId = found.data?.find((row) => row.resource === resource)?.itemId;
+    if (!itemId) throw new Error("IAM does not list it");
+    await blocksRequest<unknown>(`/iam/v4/iam/permissions/${encodeURIComponent(itemId)}`, { ...common, method: "DELETE" });
+  } catch (cleanup) {
+    const why = cleanup instanceof Error ? cleanup.message : String(cleanup);
+    const first = cause instanceof Error ? cause.message : String(cause);
+    console.error(`Warning: create failed (${first}) and the IAM permission ${resource} could not be removed (${why}). Archive it in the IAM permissions page or with the IAM API.`);
+  }
+}
+
 function parseRoutes(values: string[]): Array<{ method: string; path: string }> {
   if (values.length > 50) throw new CliActionableError("At most 50 routes.", "FN_BAD_REQUEST");
   return values.map((value) => {
@@ -207,7 +229,13 @@ export async function logicFunctionCreate(argv: string[]): Promise<void> {
     { op: "put", path: codePath, content: starterSource(id) },
     { op: "put", path: settingsPath(id), content: `${JSON.stringify(settings, null, 2)}\n` }
   ];
-  const result = await applyChanges(ctx, copy.version, ops);
+  let result: Awaited<ReturnType<typeof applyChanges>>;
+  try {
+    result = await applyChanges(ctx, copy.version, ops);
+  } catch (error) {
+    if (isPrivate) await dropCreatedPermission(ctx, (settings.access as { resource: string }).resource, error);
+    throw error;
+  }
   writeOutput({
     functionId: id,
     files: [codePath, settingsPath(id)],

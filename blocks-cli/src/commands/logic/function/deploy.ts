@@ -29,12 +29,27 @@ async function context(flags: Record<string, string | boolean>): Promise<FnConte
   return { projectKey: await selectedProject(flags), flags };
 }
 
+/**
+ * The deploy is good and live, so a failed record in Blocks OS must not fail the command: warn on stderr (exit 0) and
+ * say how to record it later (`deploys wait` records an ended deploy and is safe to repeat).
+ */
+async function recordLiveOrWarn(ctx: FnContext, record: DeployRecord): Promise<{ recorded: boolean; commitId?: string; reason?: string }> {
+  try {
+    return await recordLive(ctx, record);
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    const hint = `Record it with: blocks logic function deploys wait ${record.deployId}`;
+    console.error(`Warning: deploy ${record.deployId} succeeded, but Blocks OS was not told the new live version (${why}). ${hint}`);
+    return { recorded: false, reason: `Not recorded in Blocks OS (${why}). ${hint}` };
+  }
+}
+
 /** Waits for the deploy, records a success in Blocks OS, and prints the result; a failure exits non-zero. */
 async function finish(ctx: FnContext, deployId: string, flags: Record<string, string | boolean>): Promise<void> {
   const timeout = boundedInteger(flags, "timeout", DEFAULT_TIMEOUT_SECONDS, 10, 7200);
   const record: DeployRecord = await waitForDeploy(ctx, deployId, timeout, intervalMs(flags));
   if (record.status !== "succeeded") throw deployFailure(record);
-  const live = await recordLive(ctx, record);
+  const live = await recordLiveOrWarn(ctx, record);
   writeOutput(deploySummary(record, { recordedInOs: live.recorded, liveCommitId: live.commitId, ...(live.reason ? { note: live.reason } : {}) }), flags);
 }
 

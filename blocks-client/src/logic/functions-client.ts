@@ -20,7 +20,8 @@ export class BlocksFunctionError extends BlocksApiError {
   readonly retryAfterSeconds?: number;
   /**
    * True when the same call may work later without a change: 429 (rate limit), 502/503 (starting after sleep,
-   * busy, unavailable) and 504 (`FN_TIMEOUT`). A function that is not idempotent should not be called again blindly.
+   * busy, unavailable) and 504 (`FN_TIMEOUT`). False for a 503 that needs someone to act first (`FN_TENANT_PAUSED`,
+   * `FN_FUNCTION_PAUSED`, `FN_PROJECT_NOT_READY`): waiting does not help. A function that is not idempotent should not be called again blindly.
    */
   readonly retryable: boolean;
 
@@ -31,11 +32,13 @@ export class BlocksFunctionError extends BlocksApiError {
     this.fix = body.fix;
     this.requestId = body.requestId;
     if (retryAfterSeconds !== undefined) this.retryAfterSeconds = retryAfterSeconds;
-    this.retryable = RETRYABLE_STATUS.has(status);
+    this.retryable = RETRYABLE_STATUS.has(status) && !NEEDS_ACTION_CODES.has(body.code);
   }
 }
 
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+/** 503 answers that stay until someone resumes or sets up the project or function. */
+const NEEDS_ACTION_CODES = new Set<string>(["FN_TENANT_PAUSED", "FN_FUNCTION_PAUSED", "FN_PROJECT_NOT_READY"]);
 
 /** `Retry-After` as seconds (a number of seconds or an HTTP date); undefined when absent or unreadable. */
 function retryAfterOf(headers: Headers): number | undefined {

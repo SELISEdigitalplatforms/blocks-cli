@@ -103,6 +103,7 @@ function applyOps(state, ops) {
 function changes(state, options, call) {
   if (call.body.expectedVersion !== state.version) return answer(409, { code: "FN_CONFLICT", message: "The draft changed." });
   const sent = state.requests.filter((r) => r.path === `${OS}${CHANGES_PATH}`).length;
+  if (options.changesRefused) return answer(400, { code: "FN_BAD_REQUEST", message: "Refused." });
   if (options.failChangesAfter !== undefined && sent > options.failChangesAfter) return answer(503, { code: "FN_UNAVAILABLE", message: "Try again." });
   applyOps(state, call.body.ops);
   return answer(200, { version: state.version, findings: [] });
@@ -139,6 +140,11 @@ function startDeploy(state, options, body) {
 
 function pollDeploy(state, options) {
   const record = state.deploys[DEPLOY_ID];
+  if (state.busyLeft === undefined) state.busyLeft = options.busyPolls ?? 0;
+  if (state.busyLeft > 0) {
+    state.busyLeft -= 1;
+    return state.busyLeft % 2 ? answer(503, { code: "FN_WAKING", message: "Starting." }, { "retry-after": "0" }) : answer(429, { code: "FN_RATE_LIMITED", message: "Slow down." }, { "retry-after": "0" });
+  }
   state.deployPolls += 1;
   if (state.deployPolls === 1) record.status = "running";
   else if (options.deployFails) Object.assign(record, { status: "failed", stage: "done", error: { code: "FN_DEPLOY_BUILD_FAILED", message: "Type check failed in functions/orders.ts.", fix: "Fix the type errors and deploy again." } });
@@ -162,12 +168,15 @@ function routes(state, options) {
     [`GET ${OS}/settings`]: () => answer(200, state.settings),
     [`PUT ${OS}/settings`]: (call) => putSettings(state, call.body),
     [`POST ${OS}/live`]: (call) => {
+      if (options.liveFails) return answer(400, { code: "FN_BAD_REQUEST", message: "Live record refused." });
       state.live = call.body;
       state.settings.deployedCommitId = call.body.commitId;
       return answer(200, state.settings);
     },
     [`GET ${OS}/functions/orders/access`]: () => answer(200, { resource: "fn::orders::abcd1234", organizationId: "default", registered: true, archived: false, permissionId: "perm-1", rolesWithAccess: [] }),
     "POST /iam/v4/iam/permissions/create": (call) => createPermission(state, options, call.body),
+    "POST /iam/v4/iam/permissions": () => answer(200, { data: [{ itemId: "perm-new", resource: state.permission?.resource }] }),
+    "DELETE /iam/v4/iam/permissions/perm-new": () => (options.permissionDeleteFails ? answer(500, { message: "boom" }) : answer(200, { isSuccess: true })),
     "POST /iam/v4/iam/roles/assign-permissions": (call) => {
       state.assign = call.body;
       return answer(200, { isSuccess: true });
@@ -388,6 +397,61 @@ test("deploy commits the draft, waits for the build, then records the live commi
     assert.deepEqual(state.live, { deployId: DEPLOY_ID, kind: "deploy", commitId: "c2", lockfile: "{\n  \"lockfileVersion\": 3\n}\n" });
   } finally {
     await where.server.close();
+  }
+});
+
+test("deploy wait keeps polling through 503 and 429 answers (the deploy goes on) and still records the result", async () => {
+  const where = await setup({ busyPolls: 3 });
+  try {
+    const result = await fn(where, "deploy", "--interval-ms", "200", "--yes");
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).status, "succeeded");
+    assert.ok(where.server.state.requests.filter((r) => r.path === `/api/fn/manage/deploys/${DEPLOY_ID}`).length >= 5);
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("deploy wait gives up only at its own timeout, and says the last answer", async () => {
+  const where = await setup({ busyPolls: 1000 });
+  try {
+    const result = await fn(where, "deploys", "wait", DEPLOY_ID, "--timeout", "10", "--interval-ms", "200");
+    assert.equal(result.status, 1);
+    const error = errorOf(result);
+    assert.equal(error.error?.code ?? error.code, "FN_DEPLOY_WAIT_TIMEOUT");
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("a failed live record after a good deploy is a warning with a hint: exit 0", async () => {
+  const where = await setup({ liveFails: true });
+  try {
+    const result = await fn(where, "deploy", "--interval-ms", "200", "--yes");
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).recordedInOs, false);
+    assert.match(result.stderr, /deploys wait d0123456789abcdef0123/);
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("create removes the IAM permission it made when writing the draft fails; a failed removal is reported", async () => {
+  const where = await setup({ changesRefused: true });
+  try {
+    const result = await fn(where, "create", "quote", "--yes");
+    assert.equal(result.status, 1);
+    assert.ok(where.server.state.requests.some((r) => r.method === "DELETE" && r.path === "/iam/v4/iam/permissions/perm-new"));
+  } finally {
+    await where.server.close();
+  }
+  const stuck = await setup({ changesRefused: true, permissionDeleteFails: true });
+  try {
+    const result = await fn(stuck, "create", "quote", "--yes");
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /permission fn::quote::\w+ could not be removed/);
+  } finally {
+    await stuck.server.close();
   }
 });
 
