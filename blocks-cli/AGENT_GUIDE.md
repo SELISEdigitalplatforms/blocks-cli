@@ -751,6 +751,10 @@ Rules that matter:
 - **Workflows.** A workflow Function step calls `/api/fn/<id>` with the run's user token; `logic function list` shows
   `canBeCalledOverHttp` / `needsSignedInCaller`. `switches --workflow-step off` stops all such calls.
 - `ctx.*` rules and types come from the platform (`rules`, `types`); never copy them into the app.
+- **Outgoing calls: HTTP or HTTPS only** (`fetch`, or `ctx.blocks` for Blocks APIs). Raw connections (Node `net`, `tls`,
+  `dgram`) are blocked at run time (`FN_FETCH_BLOCKED`), so packages that open their own connections fail: Azure Service
+  Bus over AMQP (`@azure/service-bus`), SMTP clients, Redis, MongoDB and SQL drivers, MQTT. Use the service's HTTP API
+  with `fetch` instead (for example Service Bus REST send with a SAS token).
 - App code calls functions through `@seliseblocks/client` (`blocks.logic.functions.call/invoke`), never through
   these commands. `invoke` is for testing: by default it sends **no token** (a Public caller), so a Private function
   answers `401 FN_NO_TOKEN`. `--as-impersonated` sends your impersonated project token and prints a warning: the
