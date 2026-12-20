@@ -164,17 +164,23 @@ async function tryRuntimeConfig(osOrigin: string, attempts: Attempt[], fetchImpl
   };
 }
 
+// The three keys the CLI reads from runtime-config.js, as fixed patterns (`KEY: "value"` or `"KEY": "value"`).
+const RUNTIME_KEYS = {
+  apiBaseUrl: /\bBLOCKS_PUBLIC_API_BASE_URL["']?\s*:\s*["']([^"']+)["']/i,
+  apiKey: /\bBLOCKS_X_BLOCKS_KEY["']?\s*:\s*["']([^"']+)["']/i,
+  iamBaseUrl: /\bBLOCKS_IAM_BASE_URL["']?\s*:\s*["']([^"']+)["']/i
+} as const;
+
 /** Reads the console's runtime config with the extension's rule: `KEY: "value"`; values starting `__` are absent. */
 export function parseRuntimeConfig(source: string): { apiBaseUrl?: string; apiKey?: string; iamBaseUrl?: string } {
-  const read = (key: string): string | undefined => {
-    const match = source.match(new RegExp(`\\b${key}["']?\\s*:\\s*["']([^"']+)["']`, "i"));
-    const value = match?.[1]?.trim();
+  const read = (pattern: RegExp): string | undefined => {
+    const value = source.match(pattern)?.[1]?.trim();
     return value && !value.startsWith("__") ? value : undefined;
   };
   return {
-    apiBaseUrl: read("BLOCKS_PUBLIC_API_BASE_URL"),
-    apiKey: read("BLOCKS_X_BLOCKS_KEY"),
-    iamBaseUrl: read("BLOCKS_IAM_BASE_URL")
+    apiBaseUrl: read(RUNTIME_KEYS.apiBaseUrl),
+    apiKey: read(RUNTIME_KEYS.apiKey),
+    iamBaseUrl: read(RUNTIME_KEYS.iamBaseUrl)
   };
 }
 

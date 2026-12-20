@@ -200,8 +200,16 @@ export function isOsHost(hostname: string): boolean {
   return OS_HOST_PATTERN.test(hostname);
 }
 
-function replaceServiceHostname(hostname: string, from: string, to: string): string | null {
-  const prefixed = hostname.match(new RegExp(`^(dev|stg)-${from}\\.(.+)$`, "i"));
+type Service = "api" | "iam" | "os" | "localization";
+const ENVIRONMENT_PREFIXED: Record<Service, RegExp> = {
+  api: /^(dev|stg)-api\.(.+)$/i,
+  iam: /^(dev|stg)-iam\.(.+)$/i,
+  os: /^(dev|stg)-os\.(.+)$/i,
+  localization: /^(dev|stg)-localization\.(.+)$/i
+};
+
+function replaceServiceHostname(hostname: string, from: Service, to: Service): string | null {
+  const prefixed = hostname.match(ENVIRONMENT_PREFIXED[from]);
   if (prefixed) return `${prefixed[1]}-${to}.${prefixed[2]}`;
   if (hostname.toLowerCase().startsWith(`${from}.`)) return `${to}.${hostname.slice(from.length + 1)}`;
   const infix = `-${from}.`;
@@ -210,7 +218,7 @@ function replaceServiceHostname(hostname: string, from: string, to: string): str
   return null;
 }
 
-function deriveServiceOrigin(baseUrl: string, from: string, to: string): string | null {
+function deriveServiceOrigin(baseUrl: string, from: Service, to: Service): string | null {
   try {
     const url = new URL(trimSlashes(baseUrl));
     const hostname = replaceServiceHostname(url.hostname, from, to);
@@ -231,7 +239,7 @@ function ownOriginWhenOsHost(baseUrl: string): string | null {
   }
 }
 
-function deriveFromOsHost(baseUrl: string, to: string): string | null {
+function deriveFromOsHost(baseUrl: string, to: Service): string | null {
   const origin = ownOriginWhenOsHost(baseUrl);
   return origin ? deriveServiceOrigin(origin, "os", to) : null;
 }
