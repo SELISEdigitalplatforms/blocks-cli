@@ -33,7 +33,26 @@ normal per-user OS config directory. Config, OAuth tokens, client secrets, activ
 account, and selected project all stay in that resolved store, so a distinct
 `BLOCKS_CONFIG_DIR` fully isolates one session from another on a shared machine.
 
-Account resolution is `--account`, then `activeAccount`. Project resolution is
+A Blocks **instance** is one Blocks deployment. `selise-cloud` (SELISE's hosted cloud) is
+built in and is the default, so nothing changes for existing users. Add another with
+`blocks instance add https://os.example.com` (discovery from the deployment's
+`/.well-known/blocks.json`, falling back to its console `runtime-config.js`; give
+`--client-id` for the instance's CLI device-flow client when it does not publish one), or
+by hand with `blocks instance add <name> --manual --api-url <url> --x-blocks-key <id>
+--client-id <id>`. `blocks instance list|show|use|remove|export|import` manage them; export
+and import use the browser extension's configuration JSON
+(`{"BLOCKS_PUBLIC_API_BASE_URL": ..., "BLOCKS_X_BLOCKS_KEY": ...}`). Instance resolution
+is `--instance`, then `BLOCKS_CLI_INSTANCE`, then the nearest `blocks.json`'s `instance`
+pin (matched by API base URL + X-Blocks-Key; `blocks use` writes it), then the
+`--account`'s instance, then the active instance. Each account belongs to one instance,
+and its tokens go only to that instance's hosts. For CI, `BLOCKS_CLI_API_URL`,
+`BLOCKS_CLI_OIDC_URL`, `BLOCKS_CLI_OS_URL`, `BLOCKS_CLI_ROOT_TENANT_ID` and
+`BLOCKS_CLI_CLIENT_ID` override one field of the resolved instance each. The first run of
+this version upgrades an existing config once and keeps the old file as
+`config.v1.bak.json`; accounts with custom hosts become `migrated-<account>` instances.
+
+Account resolution is `--account`, then the instance's last-used account, then
+`activeAccount` when it belongs to the instance. Project resolution is
 `--project`, then `blocks.json`'s `project.tenantId`, then the account's
 `selectedProject`. A `--project` override applies to that command only and never
 changes the saved selection. Non-interactive commands fail rather than prompt.

@@ -1904,6 +1904,101 @@ export const commandCatalog: readonly CommandEntry[] = [
     "flags": []
   },
   {
+    "name": "instance add",
+    "family": "instance",
+    "summary": "Add a Blocks instance (deployment) from its console URL, or by hand with --manual.",
+    "positional": "<url> | <name> --manual",
+    "details": "Discovery reads <origin>/.well-known/blocks.json, then the same on the derived console (os) host, then the console's runtime-config.js (then --client-id is needed, except on SELISE cloud hosts). It validates IAM OIDC discovery (device_authorization_endpoint) and the version (v4 only; gateway routing only; platform version outside the supported range warns, or refuses with --strict-version / BLOCKS_CLI_STRICT_VERSION=1), shows the values and asks to confirm; non-interactive runs need --yes (confirmation_required). https only (http only for localhost). Discovery requests send no credentials and no x-blocks-key. --manual takes --api-url, --x-blocks-key, --client-id and optional --iam-url/--os-url (derived api.->iam./os.). --use also makes it active.",
+    "scope": "local",
+    "mutating": false,
+    "flags": [
+      "client-id",
+      "display-name",
+      "iam-url",
+      "manual",
+      "name",
+      "os-url",
+      "service-version",
+      "strict-version",
+      "use",
+      "x-blocks-key"
+    ]
+  },
+  {
+    "name": "instance export",
+    "family": "instance",
+    "summary": "Print an instance as the browser extension's configuration JSON (default) or the CLI's own format.",
+    "positional": "[<name>]",
+    "details": "--format extension prints {BLOCKS_PUBLIC_API_BASE_URL, BLOCKS_X_BLOCKS_KEY}; --format cli prints {blocksInstances: 1, instances: [...]} (all instances when no name). Never includes tokens or accounts.",
+    "scope": "local",
+    "mutating": false,
+    "flags": [
+      "format"
+    ]
+  },
+  {
+    "name": "instance import",
+    "family": "instance",
+    "summary": "Import an instance from the extension's configuration JSON or the CLI's export.",
+    "positional": "<file|->",
+    "details": "Extension JSON is validated like the extension (object; non-empty strings; URL starts with http:// or https://, else instance_import_invalid); hosts are derived and discovery is tried on the derived console host to fill the IAM URL and CLI client ID; --client-id is required when discovery cannot supply it, and --name in non-interactive runs.",
+    "scope": "local",
+    "mutating": false,
+    "flags": [
+      "client-id",
+      "display-name",
+      "name",
+      "strict-version",
+      "use"
+    ]
+  },
+  {
+    "name": "instance list",
+    "family": "instance",
+    "summary": "List Blocks instances: '*' marks the active one, '(project)' the one this folder's blocks.json pins.",
+    "details": "Reads local config only; no network request.",
+    "scope": "local",
+    "mutating": false,
+    "flags": []
+  },
+  {
+    "name": "instance remove",
+    "family": "instance",
+    "summary": "Log out and delete the instance's accounts, then delete the instance.",
+    "positional": "<name>",
+    "details": "selise-cloud is built in and cannot be removed (instance_builtin_readonly). Non-interactive runs need --yes. If it was active, selise-cloud becomes active.",
+    "scope": "local",
+    "mutating": false,
+    "flags": []
+  },
+  {
+    "name": "instance show",
+    "family": "instance",
+    "summary": "Show one instance; --refresh re-runs discovery and updates it.",
+    "positional": "[<name>]",
+    "scope": "local",
+    "mutating": false,
+    "flags": [
+      "client-id",
+      "display-name",
+      "name",
+      "refresh",
+      "strict-version"
+    ]
+  },
+  {
+    "name": "instance use",
+    "family": "instance",
+    "summary": "Make an instance active and select its last-used account.",
+    "positional": "<name>",
+    "details": "Does not touch blocks.json unless --pin is given. With no account on the instance yet, run 'blocks login' to sign in to it.",
+    "scope": "local",
+    "mutating": false,
+    "flags": [
+      "pin"
+    ]
+  },
+  {
     "name": "localization assistant translation-suggestion",
     "family": "localization",
     "summary": "Ask the localization assistant to suggest a translation for one string.",
@@ -3496,10 +3591,12 @@ export const commandCatalog: readonly CommandEntry[] = [
     "name": "login",
     "family": "login",
     "summary": "Device-code login.",
-    "details": "Prints a verification URL and user code, opens the browser to the verification page when possible so you only need to click approve, then polls until the device is authorized; bootstraps a missing named profile without importing credentials, stores account access and refresh tokens, and makes that account active. If a project was previously selected, re-impersonates it automatically; otherwise lists projects and prompts you to run 'blocks use <tenantId>'.",
+    "details": "Prints a verification URL and user code, opens the browser to the verification page when possible so you only need to click approve, then polls until the device is authorized; bootstraps a missing named profile without importing credentials, stores account access and refresh tokens, and makes that account active. If a project was previously selected, re-impersonates it automatically; otherwise lists projects and prompts you to run 'blocks use <tenantId>'. The account is created on, and bound to, the resolved instance (--instance, BLOCKS_CLI_INSTANCE, the blocks.json pin, the account's instance, the active instance, selise-cloud), which becomes the active instance; an existing account bound to another instance fails with account_instance_mismatch.",
     "scope": "local",
     "mutating": false,
-    "flags": []
+    "flags": [
+      "strict-version"
+    ]
   },
   {
     "name": "logout",
@@ -4610,7 +4707,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "use",
     "summary": "Pin the selected project tenant to this workspace's blocks.json and the resolved account, then immediately impersonate it.",
     "positional": "<project-tenant-id>",
-    "details": "Writes the nearest blocks.json at or above the working directory (created here if there is none; never in the home directory). A workspace's pin wins over the account selection, so sessions in other project directories keep their own project. If a different project was selected, stops that impersonation first to reclaim a fresh account refresh token before starting the new one. If the new project cannot be started (unknown, root or unshared tenant), restarts the previous project's session, keeps it selected and fails with project_switch_failed; if that restart fails too, clears the selection and fails with project_not_selected, so later project-scoped commands stop instead of running with account tokens.",
+    "details": "Writes the nearest blocks.json at or above the working directory (created here if there is none; never in the home directory). A workspace's pin wins over the account selection, so sessions in other project directories keep their own project. If a different project was selected, stops that impersonation first to reclaim a fresh account refresh token before starting the new one. If the new project cannot be started (unknown, root or unshared tenant), restarts the previous project's session, keeps it selected and fails with project_switch_failed; if that restart fails too, clears the selection and fails with project_not_selected, so later project-scoped commands stop instead of running with account tokens. Also writes the resolved instance's pin (name, apiBaseUrl, apiKey, osBaseUrl) into blocks.json, so the folder keeps its instance.",
     "scope": "local",
     "mutating": false,
     "flags": []

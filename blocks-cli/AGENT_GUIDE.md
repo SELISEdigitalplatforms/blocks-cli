@@ -53,6 +53,7 @@ Namespaced commands accept either spaces or colons, e.g. `blocks data schema lis
 - `--json` - print machine-readable JSON where supported.
 - `--api-url <url>` - override the Blocks API URL for this command.
 - `--account <name>` - use exactly that named account in the resolved config store; never falls back to another account.
+- `--instance <name>` - use that Blocks instance (deployment) for this command; see Instances below.
 - `--project <tenantId>` - override the project for this command without changing the saved selection.
 - `--dry-run` / `--yes` - see Operating Rules below.
 
@@ -96,6 +97,43 @@ Every field it reports is derived from the command's own source, not from prose,
 - Run `blocks` commands one at a time per resolved config directory. Token transitions are mutex-protected; parallel invocations can fail with `auth_transition_busy`.
 - Treat every paginated `list` result as one page. Read `totalCount` when the response provides it, and request subsequent pages when completeness matters; never report a total from the returned array length alone.
 
+## Instances
+
+A Blocks instance is one Blocks deployment. `selise-cloud` is built in and is the
+default. The instance for a command is resolved without any network request:
+`--instance`, then `BLOCKS_CLI_INSTANCE`, then the nearest `blocks.json` `instance` pin
+(matched by `apiBaseUrl` + `apiKey`, whatever the local name), then the `--account`'s
+instance, then the active instance, then `selise-cloud`. Every account belongs to one
+instance and its tokens are only sent to that instance's hosts.
+
+```bash
+blocks instance add https://os.example.com --yes            # discovery; --client-id <id> if it publishes none
+blocks instance add acme --manual --api-url https://api.example.com --x-blocks-key <root tenant> --client-id <cli client> --yes
+blocks instance list --json                                  # '*' active, '(project)' pinned by this folder
+blocks instance use acme                                     # active instance + its last account
+blocks login --instance acme --account me                    # account bound to acme
+blocks instance export acme                                  # the browser extension's configuration JSON
+blocks instance import config.json --name acme --client-id <id> --yes
+blocks instance remove acme --yes                            # logs out and deletes its accounts
+```
+
+- Non-interactive `instance add|import|remove` need `--yes` (`confirmation_required`).
+- `blocks use <tenantId>` writes `instance` next to `project` in `blocks.json`; it holds no
+  secrets. A pin with no local match fails with `instance_not_configured` (next step
+  `blocks instance add <osBaseUrl>`); a local instance with the pinned name but another
+  identity fails with `instance_mismatch`.
+- `--account` naming an account of another instance fails with `account_instance_mismatch`
+  and sends nothing.
+- Only v4 instances that expose the API gateway routes are supported
+  (`instance_unsupported_version`, `instance_routing_unsupported`). A platform version
+  outside the CLI's supported range warns; `--strict-version` or
+  `BLOCKS_CLI_STRICT_VERSION=1` refuses instead.
+- CI field overrides on the resolved instance: `BLOCKS_CLI_API_URL`, `BLOCKS_CLI_OIDC_URL`,
+  `BLOCKS_CLI_OS_URL`, `BLOCKS_CLI_ROOT_TENANT_ID`, `BLOCKS_CLI_CLIENT_ID`.
+- The first run of this version upgrades the config once (backup `config.v1.bak.json`);
+  if it cannot write, it stops with `config_migration_failed` and leaves `config.json`
+  unchanged.
+
 ## Login
 
 The CLI resolves its state store from non-empty `BLOCKS_CONFIG_DIR`, otherwise
@@ -103,7 +141,9 @@ from the normal per-user OS config directory. The same store owns account
 profiles, `activeAccount`, selected project, tokens, and secrets. Do not infer VM
 or Studio state inside the CLI.
 
-Account resolution is `--account`, then the valid `activeAccount` in that store.
+Account resolution happens on the resolved instance (see Instances): `--account`,
+then the instance's last-used account, then the valid `activeAccount` when it belongs to
+that instance.
 If neither exists, interactive terminals select from configured accounts and
 non-interactive commands fail. Project resolution is `--project`, then
 `project.tenantId` from the nearest `blocks.json` at or above the working directory

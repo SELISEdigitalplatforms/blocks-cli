@@ -1,6 +1,6 @@
 import { CommandEntry, commandCatalog } from "./command-catalog.js";
 
-const GLOBAL_ALWAYS = ["--json", "--account <name>", "--project <tenantId>", "--api-url <url>"];
+const GLOBAL_ALWAYS = ["--json", "--account <name>", "--instance <name>", "--project <tenantId>", "--api-url <url>"];
 const GLOBAL_MUTATING = ["--dry-run", "--yes"];
 
 const SCOPE_NOTE: Record<CommandEntry["scope"], string> = {
@@ -15,7 +15,7 @@ const SCOPE_NOTE: Record<CommandEntry["scope"], string> = {
  * listed here or in a command's own catalog entry is a flag the command will
  * never read.
  */
-const GLOBAL_FLAG_NAMES = new Set(["json", "api-url", "account", "project", "dry-run", "yes", "help", "h"]);
+const GLOBAL_FLAG_NAMES = new Set(["json", "api-url", "account", "instance", "project", "dry-run", "yes", "help", "h"]);
 
 export function findCommand(name: string): CommandEntry | undefined {
   return commandCatalog.find((entry) => entry.name === name);

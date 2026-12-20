@@ -112,6 +112,13 @@ import { localizationModuleTagGlossary } from "./commands/localization/module/ta
 import { localizationPull } from "./commands/localization/pull.js";
 import { localizationPush } from "./commands/localization/push.js";
 import { localizationValidate } from "./commands/localization/validate.js";
+import { instanceAdd } from "./commands/instance/add.js";
+import { instanceExport } from "./commands/instance/export.js";
+import { instanceImport } from "./commands/instance/import.js";
+import { instanceList } from "./commands/instance/list.js";
+import { instanceRemove } from "./commands/instance/remove.js";
+import { instanceShow } from "./commands/instance/show.js";
+import { instanceUse } from "./commands/instance/use.js";
 import { login } from "./commands/login.js";
 import { logout } from "./commands/logout.js";
 import { newWeb } from "./commands/new/web.js";
@@ -288,7 +295,10 @@ import { secretsSetMany } from "./commands/secrets/set-many.js";
 import { secretsSet } from "./commands/secrets/set.js";
 import { secretsUpdate } from "./commands/secrets/update.js";
 import type { CommandEntry } from "./lib/command-catalog.js";
+import { parseFlags } from "./lib/args.js";
 import { CliActionableError } from "./lib/errors.js";
+import { setInstanceOverride } from "./lib/instances.js";
+import { requestContext } from "./lib/request-context.js";
 import { maybePrintUpdateNotice } from "./lib/update-check.js";
 import {
   findCommand,
@@ -314,6 +324,13 @@ const commands: Partial<Record<string, CommandHandler>> = {
   "pull": pull,
   "login": login,
   "logout": logout,
+  "instance:add": instanceAdd,
+  "instance:list": instanceList,
+  "instance:show": instanceShow,
+  "instance:use": instanceUse,
+  "instance:remove": instanceRemove,
+  "instance:export": instanceExport,
+  "instance:import": instanceImport,
   "projects:create": createProject,
   "projects:list": listProjects,
   "use": useProject,
@@ -715,6 +732,7 @@ try {
       console.log(renderCommand(entry, asJson));
     } else {
       if (entry) reportUnknownFlags(entry, resolved.args);
+      setInstanceOverride(requestContext(parseFlags(resolved.args).flags).instanceName);
       await resolved.handler(resolved.args);
     }
   }
@@ -814,6 +832,7 @@ Global options:
   --json                    Print machine-readable JSON where supported.
   --api-url <url>           Override Blocks API URL for this command.
   --account <name>          Use exactly this account from the resolved config store.
+  --instance <name>         Use this Blocks instance for this command (see 'Instances').
   --project <tenantId>      Override the project for this command only.
   --dry-run                 Show planned mutation without calling the API.
   --yes                     Skip mutation confirmation after explicit approval.
@@ -846,15 +865,61 @@ Setup and health:
     cached daily registry lookup (see 'Update notice' above) and never fails
     the run.
 
+Instances:
+  A Blocks instance is one Blocks deployment. 'selise-cloud' is built in and
+  is the default. Each command resolves its instance in this order: --instance,
+  BLOCKS_CLI_INSTANCE, the nearest blocks.json "instance" pin, the --account's
+  instance, the active instance, selise-cloud. Accounts belong to one instance,
+  and their tokens are only sent to that instance's hosts. For CI,
+  BLOCKS_CLI_API_URL, BLOCKS_CLI_OIDC_URL, BLOCKS_CLI_OS_URL,
+  BLOCKS_CLI_ROOT_TENANT_ID and BLOCKS_CLI_CLIENT_ID override one field of the
+  resolved instance each. Resolving an instance never calls the network.
+
+  blocks instance add <url> [--name <n>] [--display-name <t>] [--client-id <id>]
+                      [--use] [--yes] [--strict-version] [--json]
+    Discover an instance from its console URL: /.well-known/blocks.json, then
+    the console's runtime-config.js (the CLI client ID is then needed with
+    --client-id, except on SELISE cloud hosts). Checks IAM OIDC discovery and
+    the version, shows the values and asks to confirm (--yes in scripts).
+
+  blocks instance add <name> --manual --api-url <url> --x-blocks-key <id>
+                      --client-id <id> [--iam-url <url>] [--os-url <url>]
+                      [--service-version v4] [--yes]
+    Enter an instance by hand; missing IAM/OS URLs are derived from the API
+    host (api. -> iam./os.).
+
+  blocks instance list [--json]
+    All instances; '*' marks the active one, '(project)' the one this folder's
+    blocks.json pins.
+
+  blocks instance show [<name>] [--refresh] [--json]
+    One instance; --refresh re-runs discovery and updates it.
+
+  blocks instance use <name> [--pin]
+    Make an instance active and select its last-used account. --pin also
+    writes it into this folder's blocks.json.
+
+  blocks instance remove <name> [--yes]
+    Log out and delete the instance's accounts, then delete the instance.
+
+  blocks instance export [<name>] [--format extension|cli]
+    Print the instance as the browser extension's configuration JSON
+    (default) or as the CLI's own format (all instances when no name). Never
+    includes tokens or accounts.
+
+  blocks instance import <file|-> [--name <n>] [--client-id <id>] [--yes]
+    Import either format; the extension's JSON needs --name in scripts.
+
 Auth:
-  blocks login [--account <name>]
+  blocks login [--account <name>] [--instance <name>]
     Device-code login. Prints a verification URL and user code, opens the
     browser to the verification page when possible so you only need to click
     approve, then polls until the device is authorized; bootstraps a missing
     named profile without importing credentials, stores account access and
     refresh tokens, and makes that account active. If a project was previously
     selected, re-impersonates it automatically; otherwise lists projects and
-    prompts you to run 'blocks use <tenantId>'.
+    prompts you to run 'blocks use <tenantId>'. The account is created on, and
+    bound to, the resolved instance, which becomes the active instance.
 
   blocks auth status [--json]
     Show only whether account/project access and refresh tokens are missing,

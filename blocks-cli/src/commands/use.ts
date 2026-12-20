@@ -13,7 +13,7 @@ export async function useProject(argv: string[]): Promise<void> {
 
   const accountOverride = stringFlag(flags, "account") || undefined;
   const config = await readConfig();
-  const { name: accountName } = await resolveAccountProfile(config, accountOverride);
+  const { instance, name: accountName } = await resolveAccountProfile(config, accountOverride);
 
   // One lock for the whole switch (the session helpers re-enter it), so no other
   // command reads the token store between the stop, the start and a restore.
@@ -29,7 +29,7 @@ export async function useProject(argv: string[]): Promise<void> {
   if (flags.json) {
     writeOutput({ account: accountName, impersonated: true, tenantId: project.tenantId }, flags);
   } else {
-    console.log(`Selected project tenant ${tenantId}`);
+    console.log(`Selected project tenant ${tenantId} (instance ${instance})`);
     console.log(`Project session ready for tenant ${project.tenantId}.`);
   }
 }
