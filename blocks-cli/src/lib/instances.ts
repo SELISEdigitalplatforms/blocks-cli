@@ -300,13 +300,6 @@ export function importInvalid(message: string): CliActionableError {
   return new CliActionableError(message, "instance_import_invalid", "Fix the JSON and run 'blocks instance import' again.");
 }
 
-/** Whether an account would end up on another instance than the one named. */
-export function accountOnOtherInstance(config: BlocksCliConfig, account: string, instance: string): string | undefined {
-  if (!config.accounts[account]) return undefined;
-  const bound = accountInstance(config, account);
-  return bound === instance ? undefined : bound;
-}
-
 // Shared by the 'blocks instance' commands.
 
 type Flags = Record<string, string | boolean>;
@@ -376,7 +369,7 @@ export function requireUnique(config: BlocksCliConfig, record: Pick<InstanceReco
       ? `An instance named '${duplicate.name}' already exists.`
       : `Instance '${duplicate.name}' already has API ${duplicate.apiBaseUrl} with this X-Blocks-Key.`,
     "instance_exists",
-    `blocks instance show --refresh ${duplicate.name}`
+    duplicate.name === BUILT_IN_INSTANCE ? `blocks instance use ${BUILT_IN_INSTANCE}` : `blocks instance show --refresh ${duplicate.name}`
   );
 }
 

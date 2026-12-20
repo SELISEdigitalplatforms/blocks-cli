@@ -18,7 +18,17 @@ export async function instanceShow(argv: string[] = []): Promise<void> {
     const origin = record.osBaseUrl;
     progress(flags, `Re-running discovery at ${origin}...`);
     const discovered = await discoverInstance(origin);
-    record = await recordFromDiscovery(discovered, flags, `'${record.name}'`, "refresh", record);
+    const refreshed = await recordFromDiscovery(discovered, flags, `'${record.name}'`, "refresh", record);
+    // The instance's accounts hold tokens for these hosts: a refresh never moves them to other ones.
+    const moved = (["apiBaseUrl", "apiKey", "iamBaseUrl"] as const).filter((field) => refreshed[field] !== record[field]);
+    if (moved.length > 0) {
+      throw new CliActionableError(
+        `Discovery for '${record.name}' now reports a different ${moved.join(", ")}. The instance was not changed, so its accounts' tokens stay with the old hosts.`,
+        "instance_mismatch",
+        `Check the values, then 'blocks instance remove ${record.name}' and 'blocks instance add ${record.osBaseUrl}'.`
+      );
+    }
+    record = refreshed;
     const latest = await readConfig();
     await writeConfig({ ...latest, instances: { ...latest.instances, [record.name]: record } });
   }

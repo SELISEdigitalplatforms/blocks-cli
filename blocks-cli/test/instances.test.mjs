@@ -646,3 +646,20 @@ test("Section 12 performance: instance list with 20 instances and auth status (p
   console.log(`perf: instance list (20 instances) ${list.toFixed(0)} ms, auth status ${status.toFixed(0)} ms (process spawn, median of 5)`);
   assert.equal(JSON.parse((await run(ctx, ["instance", "list", "--json"])).stdout).instances.length, 21);
 });
+
+test("show --refresh updates the record from discovery (never its name) and refuses to move it to other hosts", async () => {
+  const ctx = await setup();
+  await addAcme(ctx, ["--name", "acme"]);
+  await setRoutes(ctx, acmeRoutes(blocksJson({ platformVersion: "2027.1.0", name: "Acme Renamed" })));
+  const refreshed = await run(ctx, ["instance", "show", "acme", "--refresh", "--json"]);
+  assert.equal(refreshed.status, 0, refreshed.stderr);
+  const shown = JSON.parse(refreshed.stdout).instance;
+  assert.equal(shown.name, "acme");
+  assert.equal(shown.platformVersion, "2027.1.0");
+  assert.equal((await readJson(join(ctx.configDir, "config.json"))).instances.acme.platformVersion, "2027.1.0");
+
+  await setRoutes(ctx, { ...acmeRoutes(blocksJson({ rootTenantId: "otherkey" })), ...iamDiscovery("https://iam.acme.test", "otherkey") });
+  const moved = await run(ctx, ["instance", "show", "acme", "--refresh", "--json"]);
+  assert.equal(errorOf(moved).code, "instance_mismatch");
+  assert.equal((await readJson(join(ctx.configDir, "config.json"))).instances.acme.apiKey, ACME_KEY);
+});
