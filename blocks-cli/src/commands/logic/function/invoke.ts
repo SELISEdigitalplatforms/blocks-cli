@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { booleanFlag, optionalIntegerFlag, stringFlag } from "../../../lib/args.js";
-import { blocksRawRequest, type BlocksRawAnswer } from "../../../lib/api.js";
+import { blocksRawRequest, functionsBaseUrl, type BlocksRawAnswer } from "../../../lib/api.js";
 import { readConfig, resolveAccountProfile } from "../../../lib/config.js";
 import { confirmMutation } from "../../../lib/confirm.js";
 import { isRecord } from "../../../lib/data-response.js";
@@ -165,8 +165,8 @@ export async function logicFunctionUrl(argv: string[]): Promise<void> {
   const { args, flags } = parseCommand(argv);
   const target = requireArg(args[0], "function id or route path", "blocks logic function url <id|route/path> [--path <sub/path>]");
   const projectKey = await selectedProject(flags);
-  const { profile } = await resolveAccountProfile(await readConfig(), requestContext(flags).accountName);
-  const base = trimSlashes(requestContext(flags).apiUrl ?? profile.apiUrl);
+  const { consoleUrl } = await resolveAccountProfile(await readConfig(), requestContext(flags).accountName);
+  const base = trimSlashes(functionsBaseUrl(consoleUrl, requestContext(flags).apiUrl));
   writeOutput({
     url: `${base}${functionRoute(target, stringFlag(flags, "path") || undefined)}`,
     headers: { "x-blocks-key": projectKey, Authorization: "Bearer <the caller's Blocks token> (Restricted and Signed-in functions)" },

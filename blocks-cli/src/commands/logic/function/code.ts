@@ -38,14 +38,17 @@ async function context(flags: Record<string, string | boolean>): Promise<FnConte
 
 const settingsPath = (id: string) => `.blocks/functions/${id}.json`;
 
-function starterSource(id: string): string {
+/**
+ * The starter handler. It is a default-exported function declaration on purpose: the web application firewall in
+ * front of the API refuses a file with `const|let <name> = ...` and `export default <name>` (HTTP 403), which would
+ * make `create` itself fail.
+ */
+export function starterSource(id: string): string {
   return `/** ${id}: answers a call to /api/fn/${id}. Change it as you need. */
-const handler: FnHandler = async (input, ctx) => {
+export default async function (input: unknown, ctx: FnContext) {
   ctx.log.info('called', { method: ctx.request.method });
   return { ok: true, input };
-};
-
-export default handler;
+}
 `;
 }
 

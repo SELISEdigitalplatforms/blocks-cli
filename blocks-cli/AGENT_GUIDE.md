@@ -720,7 +720,7 @@ once. Reads need `blocks-logic::function::read`, changes `blocks-logic::function
 Workspace layout (TypeScript only; ids are file names, unique in the project):
 
 ```text
-functions/[a/b/c/]<id>.ts        export default handler (FnHandler); at most 3 folders
+functions/[a/b/c/]<id>.ts        export default async function (input, ctx); at most 3 folders
 .blocks/functions/<id>.json      settings: visibility, triggers, routes, access, tags, limits
 middleware/<name>.ts + .blocks/middleware/<name>.json    before/after/error hooks (match by functions or tags)
 lib/**/<name>.ts                 shared code (import from '@lib/<name>')
@@ -744,18 +744,20 @@ blocks logic function runs get <requestId> --json && blocks logic function logs 
 blocks logic function events list --status failed --json && blocks logic function events replay <eventId> --yes --json
 ```
 
-Handler (the types are global; no import line):
+Handler (the types are global; no import line). Write it as a default-exported function, **not** as
+`const quote: FnHandler = ...; export default quote;`: the web application firewall in front of the API refuses
+(HTTP 403, no Blocks body) a file with `const|let <name> = ...` and `export default <name>`, and `push` reports it as
+`FN_FIREWALL_REFUSED` with the files of that shape:
 
 ```ts
-const quote: FnHandler<{ items: Array<{ sku: string; qty: number }> }> = async (input, ctx) => {
+export default async function (input: { items: Array<{ sku: string; qty: number }> }, ctx: FnContext) {
   if (!input?.items?.length) ctx.throwError(400, 'NO_ITEMS', 'Send at least one item.');
   const prices = ctx.db.collection('prices');
   const total = (await Promise.all(input.items.map(async (i) => ((await prices.findOne({ sku: i.sku }))?.price ?? 0) * i.qty)))
     .reduce((a, b) => a + b, 0);
   await ctx.queue.add('quote-mail', { total }, { idempotencyKey: `quote-${ctx.requestId}` }); // runs function quote-mail in the background
   return { total, currency: ctx.config.CURRENCY ?? 'EUR' };
-};
-export default quote;
+}
 ```
 
 Rules that matter:
@@ -790,6 +792,11 @@ Rules that matter:
   `pause --all` stops the app (`FN_TENANT_PAUSED`).
 - **Workflows.** A workflow Function step calls `/api/fn/<id>` with the run's user token; `logic function list` shows
   `canBeCalledOverHttp` / `needsSignedInCaller`. `switches --workflow-step off` stops all such calls.
+- **Host.** The Function service (`/api/fn/...`: `deploy`, `rollback`, `deploys`, `status`, `limits`, `rules`,
+  `types`, `runs`, `logs`, `stats`, `events`, `invoke`, `url`) is routed on the instance's **console host**
+  (`os.seliseblocks.com` on SELISE cloud), not on the API gateway, which answers it with a bare 404. The CLI sends
+  those calls there as the console does: the user API with the root key and the project's impersonated token, a
+  function call with the project key. `BLOCKS_CLI_FUNCTIONS_URL` (or `--api-url`) overrides the host.
 - `ctx.*` rules and types come from the platform (`rules`, `types`); never copy them into the app.
 - **Outgoing calls: HTTP or HTTPS only** (`fetch`, or `ctx.blocks` for Blocks APIs). Raw connections (Node `net`, `tls`,
   `dgram`) are blocked at run time (`FN_FETCH_BLOCKED`), so packages that open their own connections fail: Azure Service

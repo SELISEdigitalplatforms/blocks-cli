@@ -225,14 +225,18 @@ export async function resolveAccountProfile(
   config: BlocksCliConfig,
   override?: string,
   options: { allowPrompt?: boolean } = {}
-): Promise<{ instance: string; name: string; profile: AccountProfile }> {
+): Promise<{ instance: string; name: string; profile: AccountProfile; consoleUrl: string }> {
   const requested = override?.trim();
   const instance = await resolveInstance(config, requested);
   const onInstance = (account: string): boolean => Boolean(config.accounts[account]) && accountInstance(config, account) === instance.name;
-  const result = (name: string): { instance: string; name: string; profile: AccountProfile } => ({
+  const record = instanceOverrides(instance.record);
+  const result = (name: string): { instance: string; name: string; profile: AccountProfile; consoleUrl: string } => ({
     instance: instance.name,
     name,
-    profile: { ...config.accounts[name], ...legacyFields(instanceOverrides(instance.record)), instance: instance.name, ...osOverride() }
+    profile: { ...config.accounts[name], ...legacyFields(record), instance: instance.name, ...osOverride() },
+    // The console host (os.seliseblocks.com on SELISE cloud). It is not profile.osUrl, which for the built-in
+    // instance is the API gateway: the Function service (/api/fn) is routed only on the console host.
+    consoleUrl: record.osBaseUrl
   });
 
   if (requested) {

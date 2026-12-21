@@ -14,6 +14,8 @@ process.env.BLOCKS_NO_UPDATE_CHECK = "1";
 const PROJECT = "target-project";
 const ROOT_TENANT = "alpha-root";
 const CHANGES_PATH = "/workspace/changes";
+// What the Azure Application Gateway WAF answers: an HTML page, no Blocks body.
+const FIREWALL_PAGE = "<html><head><title>403 Forbidden</title></head><body><center><h1>403 Forbidden</h1></center><hr><center>Microsoft-Azure-Application-Gateway/v2</center></body></html>";
 const sha = (text) => createHash("sha256").update(text, "utf8").digest("hex");
 
 async function makeWorkspace() {
@@ -114,6 +116,9 @@ function changes(state, options, call) {
   if (call.body.expectedVersion !== state.version) return answer(409, { code: "FN_CONFLICT", message: "The draft changed." });
   const sent = state.requests.filter((r) => r.path === `${OS}${CHANGES_PATH}`).length;
   if (options.changesRefused) return answer(400, { code: "FN_BAD_REQUEST", message: "Refused." });
+  if (options.firewall && call.body.ops.some((op) => /\b(?:const|let)\s+(\w+)[\s\S]*export\s+default\s+\1\b/.test(op.content ?? ""))) {
+    return { status: 403, raw: FIREWALL_PAGE, headers: { "content-type": "text/html" } };
+  }
   if (options.failChangesAfter !== undefined && sent > options.failChangesAfter) return answer(503, { code: "FN_UNAVAILABLE", message: "Try again." });
   applyOps(state, call.body.ops);
   return answer(200, { version: state.version, findings: [] });
@@ -375,7 +380,9 @@ test("create makes a Private function with its IAM permission (a taken name pick
     assert.equal(state.permission.resourceGroup, "fn");
     const settings = JSON.parse(state.files[".blocks/functions/ship-quote.json"]);
     assert.deepEqual(settings, { visibility: "private", triggers: ["http"], routes: [{ method: "POST", path: "/quotes" }], access: { resource: state.permission.resource } });
-    assert.match(state.files["functions/shop/ship-quote.ts"], /FnHandler/);
+    // A default-exported function: `const x = ...; export default x;` is refused by the API's firewall.
+    assert.match(state.files["functions/shop/ship-quote.ts"], /export default async function \(input: unknown, ctx: FnContext\)/);
+    assert.doesNotMatch(state.files["functions/shop/ship-quote.ts"], /\b(?:const|let)\s+(\w+)[\s\S]*export\s+default\s+\1\b/);
 
     assert.equal(errorOf(await fn(where, "create", "ship-quote", VISIBILITY_FLAG, "public", "--yes")).code, "FN_CONFLICT");
     assert.equal(errorOf(await fn(where, "create", "Ship_Quote", "--yes")).code, "FN_BAD_REQUEST");
@@ -434,8 +441,8 @@ test("deploy commits the draft, waits for the build, then records the live commi
     assert.equal(out.commitId, "c2");
     const start = state.requests.find((r) => r.path === "/api/fn/manage/deploys");
     assert.deepEqual(start.body, { commitId: "c2" });
-    // The Function service takes the project as x-blocks-key.
-    assert.equal(start.headers["x-blocks-key"], PROJECT);
+    // The user API, as the console calls it: the root key and the project's impersonated token.
+    assert.equal(start.headers["x-blocks-key"], ROOT_TENANT);
     assert.equal(start.headers.authorization, PROJECT_BEARER);
     assert.deepEqual(state.live, { deployId: DEPLOY_ID, kind: "deploy", commitId: "c2", lockfile: "{\n  \"lockfileVersion\": 3\n}\n" });
   } finally {
@@ -735,7 +742,7 @@ test("a settings list change still refused after 3 tries exits with FN_CONFLICT 
   }
 });
 
-test("send-action and run-schedule go to the Function service playground with the project as x-blocks-key", async () => {
+test("send-action and run-schedule go to the Function service playground with the root key and the project token", async () => {
   const where = await setup();
   const { state } = where.server;
   try {
@@ -744,7 +751,7 @@ test("send-action and run-schedule go to the Function service playground with th
     assert.equal(JSON.parse(sent.stdout).requestId, "act-orders");
     const action = state.requests.find((r) => r.path === "/api/fn/manage/playground/action");
     assert.deepEqual(action.body, { functionId: "orders", action: "order.created", payload: "{\"id\":1}" });
-    assert.equal(action.headers["x-blocks-key"], PROJECT);
+    assert.equal(action.headers["x-blocks-key"], ROOT_TENANT);
     assert.equal(action.headers.authorization, PROJECT_BEARER);
 
     const ran = await fn(where, "run-schedule", "orders", "--index", "1", "--yes");
@@ -843,6 +850,65 @@ test("deploy stops when the commit answer names no commit id (never deploys the 
     assert.equal(result.status, 1);
     assert.equal(errorOf(result).code, "function_request_failed");
     assert.equal(state.requests.filter((r) => r.path === "/api/fn/manage/deploys").length, 0, "no deploy started");
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("Function-service calls go to the functions host (console), OS calls to the API host", async () => {
+  const where = await setup();
+  const fnHost = await startServer();
+  try {
+    const env = { ...testEnv(where.configDir), BLOCKS_CLI_FUNCTIONS_URL: fnHost.url };
+    const status = await run(["logic", "function", "status", ...ctx(where.url)], { cwd: where.cwd, env });
+    assert.equal(status.status, 0, status.stderr);
+    const manage = fnHost.state.requests.find((r) => r.path === "/api/fn/manage/status");
+    assert.ok(manage, "status reached the functions host");
+    assert.equal(manage.headers["x-blocks-key"], ROOT_TENANT);
+    assert.equal(manage.headers.authorization, PROJECT_BEARER);
+    assert.equal(where.server.state.requests.filter((r) => r.path.startsWith("/api/fn")).length, 0, "nothing under /api/fn on the API host");
+    assert.ok(where.server.state.requests.some((r) => r.path === `${OS}/settings`), "the OS part stays on the API host");
+
+    const url = await run(["logic", "function", "url", "orders", ...ctx(where.url)], { cwd: where.cwd, env });
+    assert.equal(url.status, 0, url.stderr);
+    assert.equal(JSON.parse(url.stdout).url, `${fnHost.url}/api/fn/orders`);
+  } finally {
+    await fnHost.close();
+    await where.server.close();
+  }
+});
+
+test("without an override the functions host is the instance console host, not the API gateway", async () => {
+  const { functionsBaseUrl } = await import("../dist/lib/api.js");
+  const saved = process.env.BLOCKS_CLI_FUNCTIONS_URL;
+  delete process.env.BLOCKS_CLI_FUNCTIONS_URL;
+  try {
+    assert.equal(functionsBaseUrl("https://os.seliseblocks.com"), "https://os.seliseblocks.com");
+    assert.equal(functionsBaseUrl("https://os.seliseblocks.com", "http://127.0.0.1:1"), "http://127.0.0.1:1");
+    process.env.BLOCKS_CLI_FUNCTIONS_URL = "https://fn.example.test";
+    assert.equal(functionsBaseUrl("https://os.seliseblocks.com", "http://127.0.0.1:1"), "https://fn.example.test");
+  } finally {
+    if (saved === undefined) delete process.env.BLOCKS_CLI_FUNCTIONS_URL;
+    else process.env.BLOCKS_CLI_FUNCTIONS_URL = saved;
+  }
+});
+
+test("a firewall 403 on push is FN_FIREWALL_REFUSED and names the files of the refused shape", async () => {
+  const where = await setup({ firewall: true });
+  try {
+    assert.equal((await fn(where, "pull")).status, 0);
+    await writeFile(appFile(where, ORDERS_FILE), "const orders: FnHandler = async () => ({ ok: 2 });\nexport default orders;\n");
+    const refused = await fn(where, "push", "--yes");
+    assert.notEqual(refused.status, 0);
+    const error = errorOf(refused);
+    assert.equal(error.code, "FN_FIREWALL_REFUSED");
+    assert.deepEqual(error.errors.suspects, [ORDERS_FILE]);
+    assert.equal(error.errors.status, 403);
+    assert.match(error.nextStep, /export default async function/);
+
+    await writeFile(appFile(where, ORDERS_FILE), "export default async function (_input: unknown, ctx: FnContext) {\n  const ok = 2;\n  return { ok };\n}\n");
+    const pushed = await fn(where, "push", "--yes");
+    assert.equal(pushed.status, 0, pushed.stderr);
   } finally {
     await where.server.close();
   }
