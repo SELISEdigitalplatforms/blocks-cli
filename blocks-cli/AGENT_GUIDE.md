@@ -53,6 +53,7 @@ Namespaced commands accept either spaces or colons, e.g. `blocks data schema lis
 - `--json` - print machine-readable JSON where supported.
 - `--api-url <url>` - override the Blocks API URL for this command.
 - `--account <name>` - use exactly that named account in the resolved config store; never falls back to another account.
+- `--instance <name>` - use that Blocks instance (deployment) for this command; see Instances below.
 - `--project <tenantId>` - override the project for this command without changing the saved selection.
 - `--dry-run` / `--yes` - see Operating Rules below.
 
@@ -96,6 +97,43 @@ Every field it reports is derived from the command's own source, not from prose,
 - Run `blocks` commands one at a time per resolved config directory. Token transitions are mutex-protected; parallel invocations can fail with `auth_transition_busy`.
 - Treat every paginated `list` result as one page. Read `totalCount` when the response provides it, and request subsequent pages when completeness matters; never report a total from the returned array length alone.
 
+## Instances
+
+A Blocks instance is one Blocks deployment. `selise-cloud` is built in and is the
+default. The instance for a command is resolved without any network request:
+`--instance`, then `BLOCKS_CLI_INSTANCE`, then the nearest `blocks.json` `instance` pin
+(matched by `apiBaseUrl` + `apiKey`, whatever the local name), then the `--account`'s
+instance, then the active instance, then `selise-cloud`. Every account belongs to one
+instance and its tokens are only sent to that instance's hosts.
+
+```bash
+blocks instance add https://os.example.com --yes            # discovery; --client-id <id> if it publishes none
+blocks instance add acme --manual --api-url https://api.example.com --x-blocks-key <root tenant> --client-id <cli client> --yes
+blocks instance list --json                                  # '*' active, '(project)' pinned by this folder
+blocks instance use acme                                     # active instance + its last account
+blocks login --instance acme --account me                    # account bound to acme
+blocks instance export acme                                  # the browser extension's configuration JSON
+blocks instance import config.json --name acme --client-id <id> --yes
+blocks instance remove acme --yes                            # logs out and deletes its accounts
+```
+
+- Non-interactive `instance add|import|remove` need `--yes` (`confirmation_required`).
+- `blocks use <tenantId>` writes `instance` next to `project` in `blocks.json`; it holds no
+  secrets. A pin with no local match fails with `instance_not_configured` (next step
+  `blocks instance add <osBaseUrl>`); a local instance with the pinned name but another
+  identity fails with `instance_mismatch`.
+- `--account` naming an account of another instance fails with `account_instance_mismatch`
+  and sends nothing.
+- Only v4 instances that expose the API gateway routes are supported
+  (`instance_unsupported_version`, `instance_routing_unsupported`). A platform version
+  outside the CLI's supported range warns; `--strict-version` or
+  `BLOCKS_CLI_STRICT_VERSION=1` refuses instead.
+- CI field overrides on the resolved instance: `BLOCKS_CLI_API_URL`, `BLOCKS_CLI_OIDC_URL`,
+  `BLOCKS_CLI_OS_URL`, `BLOCKS_CLI_ROOT_TENANT_ID`, `BLOCKS_CLI_CLIENT_ID`.
+- The first run of this version upgrades the config once (backup `config.v1.bak.json`);
+  if it cannot write, it stops with `config_migration_failed` and leaves `config.json`
+  unchanged.
+
 ## Login
 
 The CLI resolves its state store from non-empty `BLOCKS_CONFIG_DIR`, otherwise
@@ -103,7 +141,9 @@ from the normal per-user OS config directory. The same store owns account
 profiles, `activeAccount`, selected project, tokens, and secrets. Do not infer VM
 or Studio state inside the CLI.
 
-Account resolution is `--account`, then the valid `activeAccount` in that store.
+Account resolution happens on the resolved instance (see Instances): `--account`,
+then the instance's last-used account, then the valid `activeAccount` when it belongs to
+that instance.
 If neither exists, interactive terminals select from configured accounts and
 non-interactive commands fail. Project resolution is `--project`, then
 `project.tenantId` from the nearest `blocks.json` at or above the working directory
@@ -672,26 +712,101 @@ fixed server-side — send from the app with `@seliseblocks/client` meanwhile.
 
 ## Logic: Functions
 
-Serverless Node 24 handlers on Blocks OS (Logic area), at `/logic/v4/Functions/*`. The lifecycle is **create → save (working copy) → test → deploy**; saving never changes what callers get, and trigger settings are snapshotted at deploy.
+All functions of a project are one TypeScript app (Blocks OS Function App). The code lives in a git-like workspace
+in Blocks OS: each user edits a **draft**, a **commit** saves it, a **deploy** builds every function of a commit at
+once. Reads need `blocks-logic::function::read`, changes `blocks-logic::function::manage`. Errors come back with
+`FN_*` codes, a plain message and `nextStep`.
 
-```bash
-blocks logic function create --name shipping-quote --template minimal --dry-run --json
-blocks logic function export <id> --dir functions/shipping-quote --json      # index.js, package.json, function.json
-blocks logic function save <id> --dir functions/shipping-quote --var CURRENCY=EUR --dry-run --json
-blocks logic function save <id> --auth public --http-methods POST --response-mode sync --yes --json
-blocks logic function test <id> --input '{"items":[]}' --json                # runs the saved code; no deploy
-blocks logic function deploy <id> --note "v1" --yes --json                   # waits for the image build
-blocks logic function url <id> --json                                        # public URL, x-blocks-key, auth/response mode
-blocks logic function runs <id> --status failed --json
-blocks logic function run <runId> --json && blocks logic function logs <runId> --json
+Workspace layout (TypeScript only; ids are file names, unique in the project):
+
+```text
+functions/[a/b/c/]<id>.ts        export default async function (input, ctx); at most 3 folders
+.blocks/functions/<id>.json      settings: visibility, triggers, routes, access, tags, limits
+middleware/<name>.ts + .blocks/middleware/<name>.json    before/after/error hooks (match by functions or tags)
+lib/**/<name>.ts                 shared code (import from '@lib/<name>')
+init.ts                          onStart / onStop
+package.json                     npm packages
 ```
 
-- `save` is read-merge-write over the stored function (Functions/Save replaces the whole working copy). Order: `function.json` (from `--dir` or `--config-file`), then source files, then flags.
-- Variables whose name looks like a credential must hold `{{secret.<secretId>}}`; typed values are refused with `FUNCTION_FORBIDDEN_CONTENT`.
-- Limits are fixed (100 millicores, 128 MB, 30 s, 10 concurrent, 2 attempts); only `--requests-per-minute` is the tenant's.
-- `deploy` polls a running build and deploys exactly that build; `--no-wait` returns the `buildId`, `--build-id` deploys it later. `FUNCTION_BUILD_FAILED` → `blocks logic function build <buildId>`.
-- `delete` is refused with `FUNCTION_DELETE_BLOCKED` while workflow steps reference it; `--force` only after the user confirms.
-- App code invokes deployed functions through `@seliseblocks/client` (`blocks.logic.functions.call/invoke`), never through these commands.
+Build, test, deploy, debug:
+
+```bash
+blocks logic function create quote --route "POST /quotes" --yes --json     # new function, made in the server draft; Private by default (IAM permission fn::quote::<8>)
+blocks logic function pull --json                       # draft -> ./functions-app (+ .blocks-sync.json); pull after create so the new files are local
+blocks logic function types --json                      # FnHandler + ctx.* types from the platform -> functions-app/.blocks-types
+blocks logic function access grant quote --role sales --yes --json         # who may call a Private function
+# edit files under functions-app/, then:
+blocks logic function push --dry-run --json && blocks logic function push --yes --json
+blocks logic function deploy --message "quotes v1" --yes --json            # commit + build + wait + record live
+blocks logic function invoke quotes --method POST --data '{"items":[{"sku":"A1","qty":2}]}' --as-impersonated --json  # Private: sends your token (warning)
+blocks logic function runs list --function quote --status error --json
+blocks logic function runs get <requestId> --json && blocks logic function logs --function quote --level error --json
+blocks logic function events list --status failed --json && blocks logic function events replay <eventId> --yes --json
+```
+
+Handler (the types are global; no import line). Write it as a default-exported function, **not** as
+`const quote: FnHandler = ...; export default quote;`: the web application firewall in front of the API refuses
+(HTTP 403, no Blocks body) a file with `const|let <name> = ...` and `export default <name>`, and `push` reports it as
+`FN_FIREWALL_REFUSED` with the files of that shape:
+
+```ts
+export default async function (input: { items: Array<{ sku: string; qty: number }> }, ctx: FnContext) {
+  if (!input?.items?.length) ctx.throwError(400, 'NO_ITEMS', 'Send at least one item.');
+  const prices = ctx.db.collection('prices');
+  const total = (await Promise.all(input.items.map(async (i) => ((await prices.findOne({ sku: i.sku }))?.price ?? 0) * i.qty)))
+    .reduce((a, b) => a + b, 0);
+  await ctx.queue.add('quote-mail', { total }, { idempotencyKey: `quote-${ctx.requestId}` }); // runs function quote-mail in the background
+  return { total, currency: ctx.config.CURRENCY ?? 'EUR' };
+}
+```
+
+Rules that matter:
+
+- **Public vs Signed-in vs Restricted.** Public: anyone with the project key may call it (`x-blocks-key` only).
+  Signed-in: any valid token of the project (user or client credentials), no permission check, no IAM permission.
+  Restricted (stored as `private`, `--visibility restricted|private`; default):
+  the caller needs a Blocks token and a role that holds the function's IAM permission `fn::<id>::<8 random>`
+  (`create`/`set --visibility private` make it, with no roles; grant one with `access grant`). A deploy is refused
+  with `FN_PERMISSION_MISSING` while a Restricted function's permission is missing in IAM. A changed role needs a new token.
+- **Draft safety.** `push` sends only files that differ, in batches (200 changes / 2 MiB), and refuses with
+  `FN_CONFLICT` a file that changed on the server and locally since the last `pull` (`--force` overwrites). A folder
+  that was never pulled (no `.blocks-sync.json`) may not overwrite server files: `FN_NO_SYNC_BASE` (pull into an empty
+  folder first; `--force` overwrites and lists them). A file is
+  at most 512 KiB; the workspace at most 2000 files / 10 MiB. A failed batch names `applied` / `notApplied`; run
+  `push` again. A commit that meets someone else's change merges; a conflict fails with `FN_MERGE_CONFLICT`
+  (`conflicts <path>`, fix, push, commit).
+- **Deploy.** One deploy per project: `409 FN_DEPLOY_IN_PROGRESS` names the running one (`deploys wait|cancel <id>`).
+  Builds per hour are capped (`429 FN_DEPLOY_RATE_LIMIT`; same input and rollbacks do not count). A failed build exits
+  with its `FN_DEPLOY_*` code: read `deploys get <id> --log`. `deploy` records the result in Blocks OS (live commit,
+  Action routing); after `--no-wait` always finish with `deploys wait <id>`. `rollback` returns to the previous build.
+  Deleting a function a published workflow step calls makes the deploy fail (`FN_DEPLOY_FUNCTION_IN_USE`).
+- **Limits** (`blocks logic function limits`): an HTTP call answers within 120 s (`504 FN_TIMEOUT`; start long work
+  with `ctx.queue.add` and answer at once); background runs up to 30 min; free plans sleep when idle (the first call
+  wakes it: `503 FN_WAKING`, retry). Single runs are kept 7 days, the daily summary 365 days (`stats --daily`).
+- **Background events** (Actions, `ctx.send`, `ctx.queue`, schedules) run at least once: 5 attempts with backoff, the
+  same idempotency key runs once. Failed events are kept 7 days: `events get` shows the timeline, `events replay` runs
+  it again (refused if its input was over 64 KB), `events delete` / `events clear` remove them. Make handlers idempotent.
+- **Config and secrets.** `config set KEY value` is plain text (`ctx.config.KEY`); secrets live in Blocks Secrets and
+  a function reads only names allowed with `secrets allow <name>` (`ctx.secrets.get(name)`). Never put a secret in config.
+- **Pause.** `pause <id>` stops one function (`FN_FUNCTION_PAUSED`; its background items wait up to 24 h);
+  `pause --all` stops the app (`FN_TENANT_PAUSED`).
+- **Workflows.** A workflow Function step calls `/api/fn/<id>` with the run's user token; `logic function list` shows
+  `canBeCalledOverHttp` / `needsSignedInCaller`. `switches --workflow-step off` stops all such calls.
+- **Host.** The Function service (`/api/fn/...`: `deploy`, `rollback`, `deploys`, `status`, `limits`, `rules`,
+  `types`, `runs`, `logs`, `stats`, `events`, `invoke`, `url`) is routed on the instance's **console host**
+  (`os.seliseblocks.com` on SELISE cloud), not on the API gateway, which answers it with a bare 404. The CLI sends
+  those calls there as the console does: the user API with the root key and the project's impersonated token, a
+  function call with the project key. `BLOCKS_CLI_FUNCTIONS_URL` (or `--api-url`) overrides the host.
+- `ctx.*` rules and types come from the platform (`rules`, `types`); never copy them into the app.
+- **Outgoing calls: HTTP or HTTPS only** (`fetch`, or `ctx.blocks` for Blocks APIs). Raw connections (Node `net`, `tls`,
+  `dgram`) are blocked at run time (`FN_FETCH_BLOCKED`), so packages that open their own connections fail: Azure Service
+  Bus over AMQP (`@azure/service-bus`), SMTP clients, Redis, MongoDB and SQL drivers, MQTT. Use the service's HTTP API
+  with `fetch` instead (for example Service Bus REST send with a SAS token).
+- App code calls functions through `@seliseblocks/client` (`blocks.logic.functions.call/invoke`), never through
+  these commands. `invoke` is for testing: by default it sends **no token** (a Public caller), so a Private function
+  answers `401 FN_NO_TOKEN`. `--as-impersonated` sends your impersonated project token and prints a warning: the
+  function runs as you, and a function with `allowImpersonatedToken: true` receives that token and can call Blocks as
+  you until it expires. Use it only on functions you trust; never on code you have not read.
 
 ## Logic: Proxies
 

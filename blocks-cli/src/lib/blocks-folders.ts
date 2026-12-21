@@ -39,7 +39,7 @@ export const SNAPSHOT_FILES: Record<SnapshotService, ReadonlyArray<{ file: strin
   logic: [
     { file: "proxies.json", changeWith: "blocks logic proxy create/update/delete" },
     { file: "schedules.json", changeWith: "blocks logic scheduler create/update/delete" },
-    { file: "functions.json", changeWith: "blocks logic function create/save/deploy/delete" }
+    { file: "functions.json", changeWith: "blocks logic function pull/push/create/set/delete, then deploy" }
   ]
 };
 

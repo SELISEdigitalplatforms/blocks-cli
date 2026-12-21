@@ -1,5 +1,107 @@
 # Changelog
 
+## Unreleased
+
+The version is set when this ships: the next unpublished minor (0.13.0; 0.12.0 is
+published), because the `logic function` family is replaced.
+
+### Breaking
+
+- **`blocks logic function *` now drives the Blocks OS Function App.** The old per-function
+  sandbox API (`/logic/v4/Functions/*`) is gone from Blocks OS, so every old command
+  (`get`, `update`, `save`, `test`, `versions`, `source`, `build`, `run`, `replay`,
+  `cancel`, `audit`, and the old flags of `list`, `create`, `delete`, `deploy`, `export`,
+  `runs`, `logs`, `limits`, `url`) failed. The family now has 56 commands over the
+  project's TypeScript workspace (Blocks OS, `/logic/v4/functionapp/*`) and the Function
+  service (`/api/fn/manage/*`, `x-blocks-key` = the project):
+  - code: `files`, `pull`, `push`, `diff`, `commit`, `history`, `drop`, `merge`,
+    `conflicts`, `revert`, `export`, `import`, `create`, `delete`, `settings`, `set`,
+    `list`; access: `access show|roles|users|grant|revoke`;
+  - deploy: `deploy` (commits the draft, builds, waits, records the live commit in Blocks
+    OS), `rollback`, `deploys list|get|cancel|wait`;
+  - app: `status`, `limits`, `pause`/`resume` (`<id>` or `--all`), `switches`,
+    `config list|set|unset|status`, `secrets list|allow|remove`, `rules`, `types`;
+  - monitor: `runs list|get|logs`, `logs`, `stats [--daily]`,
+    `events list|get|replay|delete|clear`;
+  - calls: `invoke`, `url`, `send-action`, `run-schedule`.
+  Errors carry the service's `FN_*` code, message and fix (`FN_DEPLOY_IN_PROGRESS` names
+  the running deploy, `FN_DEPLOY_RATE_LIMIT`, `FN_CONFLICT`, `FN_MERGE_CONFLICT`,
+  `FN_TOO_LARGE`, `FN_PERMISSION_MISSING`, ...); a network failure is `network_error`.
+- **`blocks pull` writes `logic/functions.json` from the live commit** (`GET
+  functionapp/functions`: id, name, visibility, triggers, routes, access).
+
+### Added (instances)
+
+- **Named Blocks instances** (#91): `blocks instance add|list|show|use|remove|export|import`
+  and the global `--instance <name>`. `selise-cloud` is built in and stays the default.
+  `instance add <url>` discovers an instance from its `/.well-known/blocks.json` (on the
+  given host, then the derived console host), falling back to the console's
+  `runtime-config.js` (then `--client-id` is needed, except on SELISE cloud hosts); it
+  validates the instance's IAM OIDC discovery and refuses non-v4 or non-gateway instances.
+  `--manual` enters the values by hand. Export/import use the browser extension's
+  configuration JSON, or the CLI's own `{"blocksInstances": 1, ...}` format.
+- **`blocks.json` pins the instance**: `blocks use <tenantId>` writes `instance` (name, API
+  base URL, X-Blocks-Key, console URL; no secrets) next to `project`, and commands in that
+  folder use the matching local instance whatever the active one is.
+- **Accounts belong to an instance**: `blocks login [--instance <n>]` binds the account to
+  the resolved instance; an account used against another instance fails with
+  `account_instance_mismatch` before anything is sent.
+- **CI overrides**: `BLOCKS_CLI_INSTANCE` selects the instance; `BLOCKS_CLI_API_URL`,
+  `BLOCKS_CLI_OIDC_URL`, `BLOCKS_CLI_OS_URL` (as in PR #61), `BLOCKS_CLI_ROOT_TENANT_ID` and
+  `BLOCKS_CLI_CLIENT_ID` override one field of the resolved instance each.
+  `--strict-version` / `BLOCKS_CLI_STRICT_VERSION=1` turn the platform-version warning into
+  a refusal.
+
+### Changed (instances)
+
+- **Config upgrade on first run**: a config without `configVersion` is copied to
+  `config.v1.bak.json` and rewritten once as `configVersion: 2`. `default` and accounts on
+  the compiled SELISE cloud values belong to `selise-cloud`; other accounts get a
+  `migrated-<account>` instance from their stored hosts. Tokens are untouched, and each
+  account keeps its `apiUrl`/`oidcUrl`/`osUrl`/`clientId`/`rootTenantId`, so an older CLI can
+  still read the file. A failed upgrade leaves `config.json` unchanged
+  (`config_migration_failed`).
+
+### Added (functions)
+
+- `push` sends only what differs, in batches of 200 changes / 2 MiB, refuses files that
+  changed on the server and here since the last `pull` (`FN_CONFLICT`, `--force`
+  overwrites) and files over 512 KiB (`FN_TOO_LARGE`, nothing sent), and names the
+  applied / not applied files when a batch fails. `pull` keeps local edits and records
+  hashes in `.blocks-sync.json`.
+- `create` and `set --visibility private` create the function's IAM permission
+  (`fn::<id>::<8 random>`, group `fn`, no roles) as the console does; `access grant|revoke`
+  give a role the right to call it.
+- `invoke` calls `/api/fn/<id|route>` with the selected project as `x-blocks-key` and **no
+  token by default**; `--as-impersonated` sends the operator's impersonated project token and
+  prints a warning (a function with `allowImpersonatedToken: true` receives it). A Private
+  function called without a token answers `FN_NO_TOKEN` with a hint to `--as-impersonated`.
+  It prints the function's status, safe headers, body and request id; caller headers can
+  never set `Authorization`, cookies, `x-blocks-key`, `x-fn-*` or `proxy-*`.
+- `types` writes the SDK declaration files the platform serves (no copy in the CLI).
+- `blocksRequest` gains Function-service auth modes (user API: root key + project token; calls: the project as `x-blocks-key`), raw text /
+  bytes answers, and `blocksRawRequest`; `npm run verify:endpoints` also checks the
+  `/api/fn/manage/*` calls against blocks-functions and reads every controller of a file.
+
+### Fixed (functions)
+
+- **Every Function-service command answered `404 page not found`** (`status`, `limits`,
+  `rules`, `types`, `deploy`, `rollback`, `deploys`, `runs`, `logs`, `stats`, `events`,
+  `invoke`, `send-action`, `run-schedule`). They went to the API gateway
+  (`api.seliseblocks.com`), which does not route `/api/fn`. They now go to the instance's
+  console host (`os.seliseblocks.com` on SELISE cloud), as the console does. The user API
+  (`/api/fn/manage/*`) is now sent with the root tenant as `x-blocks-key` and the project's
+  impersonated token, also as the console does: with the project as `x-blocks-key` the
+  console host does not route it to the service either. `invoke` keeps the project as
+  `x-blocks-key`. `url` prints the console host. `BLOCKS_CLI_FUNCTIONS_URL` (or `--api-url`)
+  overrides the host.
+- **`create` failed with a bare `403`**: the web application firewall in front of the API
+  refuses a file with `const|let <name> = ...` and `export default <name>`, which was the
+  starter handler's shape. The starter is now `export default async function (input, ctx)`.
+  A firewall refusal of a workspace write (an HTML 403 with no Blocks body) is now
+  `FN_FIREWALL_REFUSED`, naming the files of that shape and how to rewrite them. The
+  firewall rule itself is a platform issue (reported).
+
 ## 0.12.0
 
 Behaviour changes to note before upgrading: `data validation save` now sends

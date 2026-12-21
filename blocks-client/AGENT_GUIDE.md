@@ -117,16 +117,16 @@ Localization:
 - `blocks.localization.keysByNames(...)`
 - `blocks.localization.t(key, fallback, options)`
 
-Logic (runtime only -- authoring/deploying functions and configuring proxies is `blocks logic function|proxy *`):
+Logic (runtime only -- writing/deploying functions is `blocks logic function pull|push|deploy ...`, proxies `blocks logic proxy *`):
 
-- `blocks.logic.functions.call(id, options)` - the deployed function's value; polls async runs, unwraps `{ statusCode, body }`
-- `blocks.logic.functions.invoke(id, options)` - `{ kind: "answered", status, headers, body }` or `{ kind: "accepted", runId, pollToken }`
-- `blocks.logic.functions.waitForResult(accepted, { intervalMs, timeoutMs })` / `.getResult(runId, pollToken)` / `.getRun(runId)`
-- `blocks.logic.functions.invokeRaw(id, options)` - unread `Response` for streaming handlers
-- `blocks.logic.functions.url(id, path?)`, `blocks.logic.proxy.url(slug, path?)`
+- `blocks.logic.functions.call(target, options)` - the function's value (answers are synchronous, `/api/fn/...`); `target` is a function id or a declared custom route path
+- `blocks.logic.functions.invoke(target, options)` - `{ status, headers, body, requestId }`
+- `blocks.logic.functions.invokeRaw(target, options)` - unread `Response` for streaming handlers
+- `blocks.logic.functions.url(target, path?)`, `blocks.logic.proxy.url(slug, path?)`
 - `blocks.logic.proxy.request(slug, { method, path, query, body })` / `.requestRaw(...)`
-- Failed runs throw `BlocksFunctionRunError` (`runId`, `status`, `errorCode`, `errorMessage`); refusals throw `BlocksApiError` with `body.code` `FUNCTION_INVOKE_*` / `PROXY_GATEWAY_*`.
-- Function authoring types: `import("@seliseblocks/client/functions")` - `FunctionHandler`, `FunctionInput`, `FunctionContext`, `FunctionHttpResponse` (type-only).
+- Function errors `{ code, message, fix, requestId }` throw `BlocksFunctionError` (extends `BlocksApiError`; `code` typed as `BlocksFunctionErrorCode`, `fix`, `requestId`, `retryable` for 429/502/503/504, `retryAfterSeconds` from `Retry-After`); other non-2xx and proxy refusals (`PROXY_GATEWAY_*`) throw `BlocksApiError`.
+- Common codes: `FN_NO_TOKEN` / `FN_ACCESS_CHANGED` (sign in again), `FN_FORBIDDEN` (the user's role lacks the Private function's permission), `FN_ROUTE_NOT_FOUND`, `FN_RATE_LIMIT`, `FN_WAKING` (retry), `FN_TIMEOUT` (over 120 s), `FN_FUNCTION_PAUSED` / `FN_TENANT_PAUSED`.
+- Function authoring types (`FnHandler`, `FnMiddleware`, `FnContext`, `InitHooks`, ...) are global in the platform editor and build (no import line); this package no longer has a `/functions` subpath.
 
 HTTP fallback:
 

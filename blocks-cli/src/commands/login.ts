@@ -1,6 +1,8 @@
-import { parseFlags, stringFlag } from "../lib/args.js";
+import { booleanFlag, parseFlags, stringFlag } from "../lib/args.js";
 import { getImpersonatedProjectSession, pollDeviceToken, requestDeviceAuthorization, storeAccountLogin } from "../lib/auth.js";
-import { createAccountProfile, readConfig, resolveAccountProfile, writeConfig } from "../lib/config.js";
+import { accountInstance, BUILT_IN_INSTANCE, createAccountProfile, readConfig, resolveAccountProfile, writeConfig, type BlocksCliConfig } from "../lib/config.js";
+import { checkInstanceVersion, strictVersionFromEnv } from "../lib/instance-version.js";
+import { resolveInstance, setInstanceOverride } from "../lib/instances.js";
 import { openBrowser } from "../lib/open-browser.js";
 import { writeOutput } from "../lib/output.js";
 import { listProjectGroups } from "../lib/project-info.js";
@@ -11,19 +13,26 @@ export async function login(argv: string[]): Promise<void> {
   const progress = (message: string): void => flags.json ? console.error(message) : console.log(message);
   const accountOverride = stringFlag(flags, "account").trim();
   let config = await readConfig();
+  const instance = await resolveInstance(config, accountOverride || undefined);
+  checkInstanceVersion(instance.record, `'${instance.name}'`, { strict: booleanFlag(flags, "strict-version") || strictVersionFromEnv() });
+  // Every later lookup in this login stays on this instance (an account bound elsewhere is account_instance_mismatch).
+  setInstanceOverride(instance.name);
 
-  if (accountOverride && !config.accounts[accountOverride]) {
+  // The account is created on, and bound to, the resolved instance; an existing one must already belong to it.
+  const newAccount = accountOverride || accountToCreate(config, instance.name);
+  if (newAccount && !config.accounts[newAccount]) {
     config = {
       ...config,
       accounts: {
         ...config.accounts,
-        [accountOverride]: createAccountProfile()
+        [newAccount]: createAccountProfile(config, instance.name)
       }
     };
     await writeConfig(config);
   }
 
-  const { name, profile } = await resolveAccountProfile(config, accountOverride || undefined);
+  const { name, profile } = await resolveAccountProfile(config, newAccount || undefined);
+  if (instance.name !== BUILT_IN_INSTANCE) progress(`Signing in to instance '${instance.name}' (${profile.oidcUrl}).`);
 
   const device = await requestDeviceAuthorization(profile, name);
   progress("Authorize this device:");
@@ -46,6 +55,8 @@ export async function login(argv: string[]): Promise<void> {
     onWait: (seconds) => progress(`Checking for approval in ${seconds}s...`)
   });
   await storeAccountLogin(name, profile, token);
+  const signedIn = await readConfig();
+  await writeConfig({ ...signedIn, activeInstance: instance.name });
   const latest = await readConfig();
 
   progress("Login done.");
@@ -97,4 +108,14 @@ export async function login(argv: string[]): Promise<void> {
     progress(`Could not list projects: ${projectListError}`);
     if (flags.json) writeOutput({ account: name, authenticated: true, projectListError, projects: null }, flags);
   }
+}
+
+/**
+ * Without --account: the instance's own account when it has none yet ("default" on selise-cloud, the instance's
+ * name elsewhere); otherwise undefined, and the usual account resolution picks one of its accounts.
+ */
+function accountToCreate(config: BlocksCliConfig, instance: string): string | undefined {
+  const onInstance = Object.keys(config.accounts).filter((account) => accountInstance(config, account) === instance);
+  if (onInstance.length > 0) return undefined;
+  return instance === BUILT_IN_INSTANCE ? "default" : instance;
 }

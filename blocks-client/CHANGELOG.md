@@ -6,6 +6,32 @@ This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Versions before 0.2.0 were released without a changelog; their history is in the
 repository's git log.
 
+## 0.4.0
+
+### Breaking
+
+- Functions follow the new tenant function contract (blocks-functions).
+  - The `@seliseblocks/client/functions` subpath is removed. The function author types (`FnHandler`, `FnContext`,
+    `FnMiddleware`, `InitHooks`, `FnUser`, ...) are global types of the platform editor and build: no import line.
+    An old `import type ... from "@seliseblocks/client/functions"` line in a workspace still builds. The old sandbox
+    types (`FunctionHandler`, `FunctionInput`, `FunctionContext`, `FunctionHttpResponse`, `ctx.env`, `ctx.context`)
+    are gone. Handlers use `ctx.config`, `ctx.db`, `ctx.cache`, `ctx.queue`, `ctx.schedule`, `ctx.channels` and
+    `ctx.blocks`.
+  - `blocks.logic.functions` calls `/api/fn/{functionId|route path}` and always gets a synchronous answer.
+    Removed: the 202 + poll-token flow, `waitForResult`, `getResult`, `getRun`, `respondAsync`, `waitSeconds`,
+    the `kind: "answered" | "accepted"` result and `BlocksFunctionRunError`
+    (and the types `BlocksFunctionAccepted`, `BlocksFunctionInvokeResult`, `BlocksFunctionRunResult`,
+    `BlocksFunctionTerminalStatus`, `BlocksFunctionWaitOptions`, `BlocksFunctionCallOptions`).
+  - `invoke()` returns `{ status, headers, body, requestId? }`.
+
+### Added
+
+- `BlocksFunctionError`: a function or platform error body `{ code, message, fix, requestId }` is thrown as this
+  typed error (extends `BlocksApiError`; exposes `code`, `fix`, `requestId`).
+- A function target may be a declared custom route path (`shop/orders/42`), not only a function id.
+- `BlocksFunctionError.retryable` (429/502/503/504) and `retryAfterSeconds` (the answer's `Retry-After`), and the
+  `BlocksFunctionErrorCode` type: the platform's `FN_*` codes (any other string stays allowed, for a function's own codes).
+
 ## 0.3.0
 
 ### Added

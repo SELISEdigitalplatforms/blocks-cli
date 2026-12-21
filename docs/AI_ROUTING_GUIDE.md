@@ -161,6 +161,21 @@ blocks <command> --dry-run --json
 
 Only run the real mutation with `--yes` after the user approves the exact action. This applies to schema push, rules deploy, localization push, release deploy, OIDC/client credential changes, users, roles, permissions, MFA config, organizations, mail, notification, storage config, and similar project resources.
 
+### I need a backend function (server code)
+
+Write it as a Blocks function, not as a server in the app. Follow "Logic: Functions" in `blocks-cli/AGENT_GUIDE.md`:
+
+```bash
+blocks logic function create <id> --yes --json   # a new function is made in the server draft
+blocks logic function pull --json                 # then fetch the draft (the new files too), edit, and push back
+blocks logic function push --dry-run --json
+blocks logic function deploy --yes --json
+blocks logic function invoke <id> --data '{}' --json
+```
+
+App code calls it with `@seliseblocks/client` (`blocks.logic.functions.call`). Push, deploy, access and event changes
+are mutations: dry-run first and `--yes` only after the user approves.
+
 ### I am maintaining the CLI or SDK packages
 
 This is package-source work, not consumer app work:

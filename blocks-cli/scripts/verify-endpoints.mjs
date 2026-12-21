@@ -50,11 +50,17 @@ export const SERVICES = {
 
 // Constants the CLI builds paths from; kept in sync with the source of each.
 const PATH_CONSTANTS = {
+  "${FUNCTION_APP_API}": "/logic/v4/functionapp",
+  "${FN_API}": "/api/fn",
   "${LOCALIZATION_API}": "/localization/v4",
   "${OS_CAPTCHA_API}": "/os/v4/captcha",
   "${OS_SECRETS_API}": "/os/v4/Secrets",
   "${RELEASE_API}": "/release/v4"
 };
+
+// The Function service (blocks-functions, Hono, served by the cluster Gateway at /api/fn): its user API routes are
+// `api.get('/manage/...')` / `app.post(...)` calls in packages/service/src/api.
+export const FUNCTION_SERVICE = { repo: "blocks-functions", routesDir: "packages/service/src/api", prefix: "/api/fn" };
 
 // Server-side folders that never hold live controllers: test projects and the history of the merge.
 const NOT_SERVED_DIRS = ["tests", "Tests", "import"];
@@ -155,28 +161,47 @@ export function collectServerRoutes(repoDir, controllersDir = "server", areaRout
   if (!existsSync(controllersRoot)) return null;
   const isController = (p) => p.endsWith(".cs") && relative(repoDir, p).replaceAll("\\", "/").includes("/Controllers/");
   for (const file of walk(controllersRoot, isController, NOT_SERVED_DIRS)) {
-    const source = readFileSync(file, "utf8");
-    // Handles primary constructors ("class XController(IFoo foo) : ControllerBase") too.
-    const cls = source.match(/class\s+(\w+?)(?:Controller)?\s*[(:]/);
-    const routeAttr = source.match(/\[Route\("([^"]*)"\)\]/);
-    if (!cls || !routeAttr) continue;
-    const base = routeAttr[1].replace("[controller]", cls[1]);
-    // Each [HttpX] attribute is tied to the next public method BY POSITION rather than by
-    // one attributes-then-method regex: comments and arbitrary attributes may sit between
-    // them (MailController has a commented-out [ProtectedEndPoint] mid-block), and one
-    // action may declare several [HttpX] routes (Key/DeleteKeys is POST and DELETE).
-    const methods = [...source.matchAll(/public\s+(?:async\s+)?[\w<>?,.[\] ]+?\s+(\w+)\s*\(/g)];
-    for (const attr of source.matchAll(/\[Http(Get|Post|Put|Delete|Patch)(?:\("([^"]*)"\))?\]/g)) {
-      const method = methods.find((candidate) => candidate.index > attr.index);
-      if (!method) continue;
-      const [, verb, template] = attr;
-      let path = base.replace("[action]", method[1]);
-      if (areaRouting && template && /^~?\//.test(template)) {
-        path = areaAbsolutePath(template);
-        if (path === null) continue;
-      } else if (template) path = `${path}/${template}`;
-      routes.push({ verb: verb.toUpperCase(), segments: path.split("/").filter(Boolean) });
-    }
+    routes.push(...routesOfFile(readFileSync(file, "utf8"), areaRouting));
+  }
+  return routes;
+}
+
+/**
+ * Route+verb pairs of one controller file. One file may hold several controllers (FunctionAppTransferController.cs
+ * has three), each with its own [Route]: every class is read with the last [Route] above it and its own body.
+ * Handles primary constructors ("class XController(IFoo foo) : ControllerBase") too.
+ */
+function routesOfFile(source, areaRouting) {
+  const routes = [];
+  const classes = [...source.matchAll(/class\s+(\w+?)(?:Controller)?\s*[(:]/g)];
+  for (const [index, cls] of classes.entries()) {
+    const start = index === 0 ? 0 : classes[index - 1].index;
+    const end = index + 1 < classes.length ? classes[index + 1].index : source.length;
+    const routeAttr = [...source.slice(start, cls.index).matchAll(/\[Route\("([^"]*)"\)\]/g)].at(-1);
+    if (!routeAttr) continue;
+    routes.push(...actionRoutes(source.slice(cls.index, end), routeAttr[1].replace("[controller]", cls[1]), areaRouting));
+  }
+  return routes;
+}
+
+/**
+ * Each [HttpX] attribute is tied to the next public method BY POSITION rather than by one attributes-then-method
+ * regex: comments and arbitrary attributes may sit between them (MailController has a commented-out
+ * [ProtectedEndPoint] mid-block), and one action may declare several [HttpX] routes (Key/DeleteKeys is POST and DELETE).
+ */
+function actionRoutes(body, base, areaRouting) {
+  const routes = [];
+  const methods = [...body.matchAll(/public\s+(?:async\s+)?[\w<>?,.[\] ]+?\s+(\w+)\s*\(/g)]; // NOSONAR -- unchanged matcher (moved); input is our own controller source
+  for (const attr of body.matchAll(/\[Http(Get|Post|Put|Delete|Patch)(?:\("([^"]*)"\))?\]/g)) {
+    const method = methods.find((candidate) => candidate.index > attr.index);
+    if (!method) continue;
+    const [, verb, template] = attr;
+    let path = base.replace("[action]", method[1]);
+    if (areaRouting && template && /^~?\//.test(template)) {
+      path = areaAbsolutePath(template);
+      if (path === null) continue;
+    } else if (template) path = `${path}/${template}`;
+    routes.push({ verb: verb.toUpperCase(), segments: path.split("/").filter(Boolean) });
   }
   return routes;
 }
@@ -191,12 +216,22 @@ export function matches(route, verb, segments) {
   });
 }
 
-// -------------------------------------------------------------------- main --
-/**
- * Checks every CLI call under `<cliRoot>/src` against the service repos under `servicesRoot`.
- * Returns the lines to print and the exit code; reads files only.
- */
-export function verifyEndpoints(cliRoot, servicesRoot) {
+/** Route+verb pairs of the Function service user API (`/manage/...`), or null when blocks-functions is not checked out. */
+export function collectFunctionServiceRoutes(repoDir, routesDir = FUNCTION_SERVICE.routesDir) {
+  const root = join(repoDir, routesDir);
+  if (!existsSync(root)) return null;
+  const routes = [];
+  for (const file of walk(root, (p) => p.endsWith(".ts") && !p.endsWith(".test.ts"))) {
+    const source = readFileSync(file, "utf8");
+    for (const match of source.matchAll(/\b(?:api|app)\.(get|post|put|delete|patch)\(\s*'(\/manage\/[^']*)'/g)) {
+      routes.push({ verb: match[1].toUpperCase(), segments: match[2].split("/").filter(Boolean).map((part) => (part.startsWith(":") ? "{p}" : part)) });
+    }
+  }
+  return routes;
+}
+
+/** Server routes per gateway service, the Function service routes, and the repos that are not checked out. */
+function collectAllRoutes(servicesRoot, calls) {
   const serverRoutes = {};
   const missingRepos = new Set(); // one entry per repo, however many of its areas are missing
   for (const [service, { repo, controllersDir, areaRouting }] of Object.entries(SERVICES)) {
@@ -204,20 +239,54 @@ export function verifyEndpoints(cliRoot, servicesRoot) {
     if (routes === null) missingRepos.add(repo);
     else serverRoutes[service] = routes;
   }
+  const fnRoutes = collectFunctionServiceRoutes(join(servicesRoot, FUNCTION_SERVICE.repo));
+  // Named as missing only when some call needs it, so a CLI without function calls reports as before.
+  if (fnRoutes === null && calls.some(([key]) => key.split(" ")[1].startsWith(`${FUNCTION_SERVICE.prefix}/manage/`))) {
+    missingRepos.add(FUNCTION_SERVICE.repo);
+  }
+  return { serverRoutes, fnRoutes, missingRepos };
+}
+
+/** "ok", "ignored" (not a `/<service>/v4/` path), "skipped" (repo not checked out) or the failure line of one gateway call. */
+function checkGatewayCall(serverRoutes, verb, path, files) {
+  const [, service, version, ...rest] = path.split("/");
+  if (version !== "v4") return "ignored";
+  const routes = Object.hasOwn(serverRoutes, service) ? serverRoutes[service] : undefined;
+  if (!routes) return "skipped";
+  if (routes.some((route) => matches(route, verb, rest))) return "ok";
+  const callers = [...new Set(files)].join(", ");
+  return `${verb} ${path}\n    called from: ${callers}`;
+}
+
+/** "ok", "skipped" (blocks-functions not checked out) or the failure line of one `/api/fn/manage/...` call. */
+function checkFunctionServiceCall(fnRoutes, verb, path, files) {
+  if (!fnRoutes) return "skipped";
+  const segments = path.slice(FUNCTION_SERVICE.prefix.length).split("/").filter(Boolean);
+  if (fnRoutes.some((route) => matches(route, verb, segments))) return "ok";
+  const callers = [...new Set(files)].join(", ");
+  return `${verb} ${path}\n    called from: ${callers}`;
+}
+
+// -------------------------------------------------------------------- main --
+/**
+ * Checks every CLI call under `<cliRoot>/src` against the service repos under `servicesRoot`.
+ * Returns the lines to print and the exit code; reads files only.
+ */
+export function verifyEndpoints(cliRoot, servicesRoot) {
+  const calls = [...collectCliCalls(cliRoot)].sort();
+  const { serverRoutes, fnRoutes, missingRepos } = collectAllRoutes(servicesRoot, calls);
 
   const failures = [];
   let checked = 0;
   let skipped = 0;
-  for (const [key, files] of [...collectCliCalls(cliRoot)].sort()) {
+  for (const [key, files] of calls) {
     const [verb, path] = key.split(" ");
-    const [, service, version, ...rest] = path.split("/");
-    if (version !== "v4") continue;
-    const routes = Object.hasOwn(serverRoutes, service) ? serverRoutes[service] : undefined;
-    if (!routes) { skipped += 1; continue; }
-    checked += 1;
-    if (!routes.some((route) => matches(route, verb, rest))) {
-      failures.push(`${verb} ${path}\n    called from: ${[...new Set(files)].join(", ")}`);
-    }
+    const outcome = path.startsWith(`${FUNCTION_SERVICE.prefix}/manage/`)
+      ? checkFunctionServiceCall(fnRoutes, verb, path, files)
+      : checkGatewayCall(serverRoutes, verb, path, files);
+    if (outcome === "skipped") skipped += 1;
+    else if (outcome !== "ignored") checked += 1;
+    if (outcome !== "skipped" && outcome !== "ok" && outcome !== "ignored") failures.push(outcome);
   }
 
   const stdout = [];
