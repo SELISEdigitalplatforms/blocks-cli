@@ -10,11 +10,15 @@ type RequestOptions = {
   apiUrl?: string;
   body?: unknown;
   /**
-   * The Function service (`/api/fn/...`, served by the cluster Gateway, not by an ASP.NET area): `x-blocks-key` is
-   * the project itself (the only tenant source there), never the root tenant. `"project"` adds the impersonated
-   * project token as `Authorization: Bearer`; `"anonymous"` sends the project key alone (public functions).
+   * The Function service (`/api/fn/...`, served by the cluster Gateway, not by an ASP.NET area). It is routed on the
+   * instance's console host (`functionsBaseUrl`), never on the API gateway, and the headers follow the console:
+   * - `"manage"`: the user API (`/api/fn/manage/*`): `x-blocks-key` = the root tenant plus the impersonated project
+   *   token; the service takes the project from the token. A project key there is not routed to the service.
+   * - `"project"`: a call of a deployed function (`/api/fn/<id|route>`) with `x-blocks-key` = the project and the
+   *   impersonated project token (`invoke --as-impersonated`).
+   * - `"anonymous"`: a call of a deployed function with the project key alone (Public functions).
    */
-  functionAuth?: "project" | "anonymous";
+  functionAuth?: "manage" | "project" | "anonymous";
   /**
    * The request runs a tenant's own function (`invoke`): its code may answer 401 or 500 itself, so a repeat would run
    * it twice. Only a 401 the platform gave for the token (FN_NO_TOKEN, FN_BAD_TOKEN, FN_ACCESS_CHANGED) is sent again.
@@ -81,8 +85,8 @@ export async function blocksRawRequest(path: string, options: RequestOptions = {
 
 async function sendBlocksRequest(path: string, options: RequestOptions): Promise<Response> {
   const config = await readConfig();
-  const { name: accountName, profile } = await resolveAccountProfile(config, options.accountName);
-  const baseUrl = options.apiUrl ?? profile.apiUrl;
+  const { name: accountName, profile, consoleUrl } = await resolveAccountProfile(config, options.accountName);
+  const baseUrl = options.functionAuth ? functionsBaseUrl(consoleUrl, options.apiUrl) : options.apiUrl ?? profile.apiUrl;
   warnOnRedirectedApiUrl(profile.apiUrl, options.apiUrl);
   const url = buildUrl(baseUrl, path);
 
@@ -107,9 +111,11 @@ async function sendBlocksRequest(path: string, options: RequestOptions): Promise
     if (options.functionAuth) {
       if (!options.projectTenantId) throw new Error("functionAuth needs projectTenantId.");
       headers["x-blocks-key"] = options.projectTenantId;
-      if (options.functionAuth === "project") {
+      if (options.functionAuth !== "anonymous") {
         const project = await getImpersonatedProjectSession(accountName, options.projectTenantId, { forceRefresh });
         headers.Authorization = `Bearer ${project.accessToken}`;
+        // The user API, like the console: root key + the project's impersonated token.
+        if (options.functionAuth === "manage") headers["x-blocks-key"] = project.accountTenant;
       }
     }
 
@@ -172,12 +178,20 @@ async function sendBlocksRequest(path: string, options: RequestOptions): Promise
   return response;
 }
 
+/**
+ * Host of the Function service: BLOCKS_CLI_FUNCTIONS_URL, else an explicit --api-url, else the instance's console host
+ * (the console calls `/api/fn` on its own origin; the API gateway does not route it).
+ */
+export function functionsBaseUrl(consoleUrl: string, apiUrlOverride?: string): string {
+  return process.env.BLOCKS_CLI_FUNCTIONS_URL?.trim() || apiUrlOverride || consoleUrl;
+}
+
 /** 401 codes the functions platform answers for the token itself (not a function's own 401). */
 const PLATFORM_TOKEN_CODES = new Set(["FN_NO_TOKEN", "FN_BAD_TOKEN", "FN_ACCESS_CHANGED"]);
 
 /** True when a 401 may be the cached token's fault, so one refresh-and-retry is safe. */
 async function mayRetryUnauthorized(response: Response, options: RequestOptions): Promise<boolean> {
-  if (!(options.accountAuth || options.impersonatedProjectAuth || options.preferImpersonatedProjectAuth || options.functionAuth === "project")) {
+  if (!(options.accountAuth || options.impersonatedProjectAuth || options.preferImpersonatedProjectAuth || options.functionAuth === "project" || options.functionAuth === "manage")) {
     return false;
   }
   if (!options.runsUserFunction) return true;

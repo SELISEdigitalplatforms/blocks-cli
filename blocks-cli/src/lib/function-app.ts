@@ -177,14 +177,46 @@ export function getWorkspaceFile(ctx: FnContext, path: string, commitId?: string
   }));
 }
 
-export function applyChanges(ctx: FnContext, expectedVersion: number, ops: ChangeOp[]): Promise<{ version: number; findings: Finding[] }> {
-  return fnCall("Workspace change", () => blocksRequest<{ version: number; findings: Finding[] }>(`${FUNCTION_APP_API}/workspace/changes`, {
-    impersonatedProjectAuth: true,
-    ...requestContext(ctx.flags),
-    projectTenantId: ctx.projectKey,
-    method: "POST",
-    body: { expectedVersion, ops }
-  }));
+export async function applyChanges(ctx: FnContext, expectedVersion: number, ops: ChangeOp[]): Promise<{ version: number; findings: Finding[] }> {
+  try {
+    return await blocksRequest<{ version: number; findings: Finding[] }>(`${FUNCTION_APP_API}/workspace/changes`, {
+      impersonatedProjectAuth: true,
+      ...requestContext(ctx.flags),
+      projectTenantId: ctx.projectKey,
+      method: "POST",
+      body: { expectedVersion, ops }
+    });
+  } catch (error) {
+    if (isFirewallRefusal(error)) throw firewallRefusal(ops);
+    throw functionError(error, "Workspace change");
+  }
+}
+
+/**
+ * A 403 with no Blocks body: the web application firewall in front of the API refused the request before Blocks
+ * saw it (an HTML page, e.g. "Microsoft-Azure-Application-Gateway"). A Blocks refusal always has a JSON body.
+ */
+export function isFirewallRefusal(error: unknown): boolean {
+  if (!(error instanceof BlocksApiError) || error.status !== 403) return false;
+  return typeof error.body === "string" || error.body === null || error.body === undefined;
+}
+
+/** `const|let <name> = ...` followed by `export default <name>`: the shape the firewall is known to refuse. */
+const FIREWALL_SHAPE = /\b(?:const|let)\s+([A-Za-z_$][\w$]*)\b[\s\S]*\bexport\s+default\s+\1\s*;?/;
+
+export function firewallSuspects(ops: ChangeOp[]): string[] {
+  return ops.filter((op) => op.op === "put" && typeof op.content === "string" && FIREWALL_SHAPE.test(op.content)).map((op) => op.path);
+}
+
+function firewallRefusal(ops: ChangeOp[]): CliActionableError {
+  const suspects = firewallSuspects(ops);
+  const which = suspects.length ? ` Files with that shape in this request: ${suspects.join(", ")}.` : "";
+  return new CliActionableError(
+    "Workspace change: the platform's web application firewall refused the upload (HTTP 403 before Blocks saw it). Nothing in this request was saved." + which,
+    "FN_FIREWALL_REFUSED",
+    "Known false positive: a file that declares `const|let <name> = ...` and ends with `export default <name>;`. Write the handler as `export default async function (input: <Input>, ctx: FnContext) { ... }` instead, then push again, and report the refusal to Blocks support.",
+    { status: 403, ...(suspects.length ? { suspects } : {}) }
+  );
 }
 
 export type CommitResult = {
@@ -445,48 +477,48 @@ export type DeployListItem = { deployId: string; kind: string; buildId?: string;
 
 export function startDeploy(ctx: FnContext, commitId: string): Promise<{ deployId: string }> {
   return fnCall("Deploy", () => blocksRequest<{ deployId: string }>(`${FN_API}/manage/deploys`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST", body: { commitId }
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST", body: { commitId }
   }));
 }
 
 export function startRollback(ctx: FnContext): Promise<{ deployId: string }> {
   return fnCall("Rollback", () => blocksRequest<{ deployId: string }>(`${FN_API}/manage/rollback`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST"
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST"
   }));
 }
 
 export function listDeploys(ctx: FnContext, page: number, size: number): Promise<{ items: DeployListItem[]; total: number }> {
   return fnCall("Deploys", () => blocksRequest<{ items: DeployListItem[]; total: number }>(`${FN_API}/manage/deploys`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET", query: { page, size }
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET", query: { page, size }
   }));
 }
 
 export function getDeploy(ctx: FnContext, deployId: string): Promise<DeployRecord> {
   return fnCall(`Deploy '${deployId}'`, () => blocksRequest<DeployRecord>(`${FN_API}/manage/deploys/${encodeURIComponent(deployId)}`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET"
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET"
   }));
 }
 
 export function cancelDeploy(ctx: FnContext, deployId: string): Promise<unknown> {
   return fnCall(`Deploy '${deployId}'`, () => blocksRequest<unknown>(`${FN_API}/manage/deploys/${encodeURIComponent(deployId)}/cancel`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST"
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST"
   }));
 }
 
 export function deployLockfile(ctx: FnContext, deployId: string): Promise<string> {
   return fnCall(`Lockfile of '${deployId}'`, () => blocksRequest<string>(`${FN_API}/manage/deploys/${encodeURIComponent(deployId)}/lockfile`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET", responseType: "text"
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET", responseType: "text"
   }));
 }
 
 export function pauseApp(ctx: FnContext, pause: boolean): Promise<unknown> {
   if (pause) {
     return fnCall("Pause", () => blocksRequest<unknown>(`${FN_API}/manage/pause`, {
-      functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST"
+      functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST"
     }));
   }
   return fnCall("Resume", () => blocksRequest<unknown>(`${FN_API}/manage/resume`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST"
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST"
   }));
 }
 
@@ -495,7 +527,7 @@ export const SERVICE_READS = ["status", "limits", "runs", "logs", "events", "sta
 export type ServiceRead = (typeof SERVICE_READS)[number];
 
 export function serviceRead<T = unknown>(ctx: FnContext, what: ServiceRead, query?: Record<string, string | number | undefined>): Promise<T> {
-  const options = { functionAuth: "project" as const, ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET", query };
+  const options = { functionAuth: "manage" as const, ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET", query };
   switch (what) {
     case "status": return fnCall("Status", () => blocksRequest<T>(`${FN_API}/manage/status`, { ...options, method: "GET" }));
     case "limits": return fnCall("Limits", () => blocksRequest<T>(`${FN_API}/manage/limits`, { ...options, method: "GET" }));
@@ -513,50 +545,50 @@ export function serviceRead<T = unknown>(ctx: FnContext, what: ServiceRead, quer
 /** Playground (blocks-functions `POST manage/playground/action`): a test Action to a deployed function, as a real one arrives. */
 export function playgroundAction(ctx: FnContext, body: { functionId: string; action: string; payload?: string }): Promise<{ requestId: string }> {
   return fnCall(`Action '${body.action}'`, () => blocksRequest<{ requestId: string }>(`${FN_API}/manage/playground/action`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST", body
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST", body
   }));
 }
 
 /** Playground (blocks-functions `POST manage/playground/schedule`): runs one schedule of a deployed function now. */
 export function playgroundSchedule(ctx: FnContext, body: { functionId: string; index?: number }): Promise<{ requestId: string }> {
   return fnCall(`Schedule of '${body.functionId}'`, () => blocksRequest<{ requestId: string }>(`${FN_API}/manage/playground/schedule`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST", body
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST", body
   }));
 }
 
 export function getRun(ctx: FnContext, requestId: string): Promise<unknown> {
   return fnCall(`Run '${requestId}'`, () => blocksRequest<unknown>(`${FN_API}/manage/runs/${encodeURIComponent(requestId)}`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET"
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET"
   }));
 }
 
 export function getRunLogs(ctx: FnContext, requestId: string, after?: number): Promise<unknown> {
   return fnCall(`Run '${requestId}'`, () => blocksRequest<unknown>(`${FN_API}/manage/runs/${encodeURIComponent(requestId)}/logs`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET", query: { after }
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET", query: { after }
   }));
 }
 
 export function getEvent(ctx: FnContext, eventId: string): Promise<unknown> {
   return fnCall(`Event '${eventId}'`, () => blocksRequest<unknown>(`${FN_API}/manage/events/${encodeURIComponent(eventId)}`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET"
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET"
   }));
 }
 
 export function replayEvent(ctx: FnContext, eventId: string): Promise<unknown> {
   return fnCall(`Event '${eventId}'`, () => blocksRequest<unknown>(`${FN_API}/manage/events/${encodeURIComponent(eventId)}/replay`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST"
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST"
   }));
 }
 
 export function deleteEvent(ctx: FnContext, eventId: string): Promise<unknown> {
   return fnCall(`Event '${eventId}'`, () => blocksRequest<unknown>(`${FN_API}/manage/events/${encodeURIComponent(eventId)}`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "DELETE"
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "DELETE"
   }));
 }
 
 export function clearFailedEvents(ctx: FnContext): Promise<unknown> {
   return fnCall("Failed events", () => blocksRequest<unknown>(`${FN_API}/manage/events`, {
-    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "DELETE", query: { status: "failed" }
+    functionAuth: "manage", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "DELETE", query: { status: "failed" }
   }));
 }
 

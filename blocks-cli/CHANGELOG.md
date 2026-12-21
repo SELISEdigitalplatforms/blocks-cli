@@ -79,9 +79,28 @@ published), because the `logic function` family is replaced.
   It prints the function's status, safe headers, body and request id; caller headers can
   never set `Authorization`, cookies, `x-blocks-key`, `x-fn-*` or `proxy-*`.
 - `types` writes the SDK declaration files the platform serves (no copy in the CLI).
-- `blocksRequest` gains a Function-service auth mode (project as `x-blocks-key`), raw text /
+- `blocksRequest` gains Function-service auth modes (user API: root key + project token; calls: the project as `x-blocks-key`), raw text /
   bytes answers, and `blocksRawRequest`; `npm run verify:endpoints` also checks the
   `/api/fn/manage/*` calls against blocks-functions and reads every controller of a file.
+
+### Fixed (functions)
+
+- **Every Function-service command answered `404 page not found`** (`status`, `limits`,
+  `rules`, `types`, `deploy`, `rollback`, `deploys`, `runs`, `logs`, `stats`, `events`,
+  `invoke`, `send-action`, `run-schedule`). They went to the API gateway
+  (`api.seliseblocks.com`), which does not route `/api/fn`. They now go to the instance's
+  console host (`os.seliseblocks.com` on SELISE cloud), as the console does. The user API
+  (`/api/fn/manage/*`) is now sent with the root tenant as `x-blocks-key` and the project's
+  impersonated token, also as the console does: with the project as `x-blocks-key` the
+  console host does not route it to the service either. `invoke` keeps the project as
+  `x-blocks-key`. `url` prints the console host. `BLOCKS_CLI_FUNCTIONS_URL` (or `--api-url`)
+  overrides the host.
+- **`create` failed with a bare `403`**: the web application firewall in front of the API
+  refuses a file with `const|let <name> = ...` and `export default <name>`, which was the
+  starter handler's shape. The starter is now `export default async function (input, ctx)`.
+  A firewall refusal of a workspace write (an HTML 403 with no Blocks body) is now
+  `FN_FIREWALL_REFUSED`, naming the files of that shape and how to rewrite them. The
+  firewall rule itself is a platform issue (reported).
 
 ## 0.12.0
 

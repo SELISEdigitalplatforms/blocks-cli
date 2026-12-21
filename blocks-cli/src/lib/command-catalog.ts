@@ -3225,7 +3225,7 @@ export const commandCatalog: readonly CommandEntry[] = [
     "family": "logic",
     "summary": "Show a function's public URL and the headers callers send.",
     "positional": "<id|route/path>",
-    "details": "Local: <apiUrl>/api/fn/<id or route>; x-blocks-key = the project; Bearer token for Private functions.",
+    "details": "Local: <console host>/api/fn/<id or route> (the instance console host, os.seliseblocks.com on SELISE cloud; BLOCKS_CLI_FUNCTIONS_URL or --api-url overrides it); x-blocks-key = the project; Bearer token for Private functions.",
     "scope": "project",
     "mutating": false,
     "flags": [
