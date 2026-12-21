@@ -10,10 +10,11 @@ import { requestContext } from "./request-context.js";
 /**
  * Blocks Functions (the tenant Function App). Two back ends, one project:
  * - OS (`/logic/v4/functionapp/...`, Logic area of blocks-os-net-react): the code workspace (per-user draft, commits,
- *   merge), settings files, project settings and config, permissions panel, import/export, playground sends, and the
- *   deploy result record (`POST functionapp/live`).
+ *   merge), settings files, project settings and config, permissions panel, import/export, and the deploy result
+ *   record (`POST functionapp/live`).
  * - The Function service (`/api/fn/manage/...`, blocks-functions, served by the cluster Gateway): deploys, rollback,
- *   pause/resume, status, limits, runs, logs, events, stats, rules and SDK types. Its `x-blocks-key` is the project.
+ *   pause/resume, status, limits, runs, logs, events, stats, rules, SDK types and playground runs (send an Action, run a
+ *   schedule now). Its `x-blocks-key` is the project.
  * Both answer errors as `{ code, message[, fix, requestId] }` with `FN_*` codes.
  */
 export const FUNCTION_APP_API = "/logic/v4/functionapp";
@@ -419,18 +420,6 @@ export function importApply(ctx: FnContext, previewId: string, body: Record<stri
   }));
 }
 
-export function playgroundAction(ctx: FnContext, body: { functionId: string; action: string; payload?: string }): Promise<{ requestId: string }> {
-  return fnCall(`Action '${body.action}'`, () => blocksRequest<{ requestId: string }>(`${FUNCTION_APP_API}/playground/action`, {
-    impersonatedProjectAuth: true, ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST", body
-  }));
-}
-
-export function playgroundSchedule(ctx: FnContext, body: { functionId: string; index?: number }): Promise<{ requestId: string }> {
-  return fnCall(`Schedule of '${body.functionId}'`, () => blocksRequest<{ requestId: string }>(`${FUNCTION_APP_API}/playground/schedule`, {
-    impersonatedProjectAuth: true, ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST", body
-  }));
-}
-
 // ---------------------------------------------------- Function service -----
 
 export type DeployRecord = {
@@ -521,6 +510,20 @@ export function serviceRead<T = unknown>(ctx: FnContext, what: ServiceRead, quer
   }
 }
 
+/** Playground (blocks-functions `POST manage/playground/action`): a test Action to a deployed function, as a real one arrives. */
+export function playgroundAction(ctx: FnContext, body: { functionId: string; action: string; payload?: string }): Promise<{ requestId: string }> {
+  return fnCall(`Action '${body.action}'`, () => blocksRequest<{ requestId: string }>(`${FN_API}/manage/playground/action`, {
+    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST", body
+  }));
+}
+
+/** Playground (blocks-functions `POST manage/playground/schedule`): runs one schedule of a deployed function now. */
+export function playgroundSchedule(ctx: FnContext, body: { functionId: string; index?: number }): Promise<{ requestId: string }> {
+  return fnCall(`Schedule of '${body.functionId}'`, () => blocksRequest<{ requestId: string }>(`${FN_API}/manage/playground/schedule`, {
+    functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "POST", body
+  }));
+}
+
 export function getRun(ctx: FnContext, requestId: string): Promise<unknown> {
   return fnCall(`Run '${requestId}'`, () => blocksRequest<unknown>(`${FN_API}/manage/runs/${encodeURIComponent(requestId)}`, {
     functionAuth: "project", ...requestContext(ctx.flags), projectTenantId: ctx.projectKey, method: "GET"
@@ -603,8 +606,9 @@ export async function waitForDeploy(ctx: FnContext, deployId: string, timeoutSec
     }
     if (record && TERMINAL.has(record.status)) return record;
     if (Date.now() >= deadline) {
+      const lastAnswer = lastProblem ? ` Last answer: ${lastProblem}` : "";
       throw new CliActionableError(
-        `Deploy ${deployId} is still ${record?.status ?? "running"} (${record?.stage ?? "unknown stage"}) after ${timeoutSeconds}s. It keeps going on the server.${lastProblem ? ` Last answer: ${lastProblem}` : ""}`,
+        `Deploy ${deployId} is still ${record?.status ?? "running"} (${record?.stage ?? "unknown stage"}) after ${timeoutSeconds}s. It keeps going on the server.${lastAnswer}`,
         "FN_DEPLOY_WAIT_TIMEOUT",
         `Follow it with \`blocks logic function deploys wait ${deployId}\` (that also records the result), or cancel it with \`blocks logic function deploys cancel ${deployId} --yes\`.`,
         { deployId, status: record?.status, stage: record?.stage, queuePosition: record?.queuePosition }
@@ -737,6 +741,7 @@ export async function readSync(dir: string): Promise<SyncRecord | undefined> {
 }
 
 export async function writeSync(dir: string, record: SyncRecord): Promise<void> {
+  await mkdir(dir, { recursive: true });
   await writeFile(join(dir, SYNC_FILE), `${JSON.stringify(record, null, 2)}\n`);
 }
 
@@ -791,38 +796,61 @@ export type PushPlan = {
   conflicts: string[];
   /** On the server, not here, and not from the last pull (someone added them): kept. */
   onlyOnServer: string[];
+  /** Pulled, unchanged here, and deleted on the server since: not sent again (the next pull removes them here). */
+  deletedOnServer: string[];
 };
 
 /**
  * What a push sends. A server file the last pull wrote that is gone locally is deleted; a server file the last pull
  * never saw is kept (listed in onlyOnServer) unless `deleteMissing`. A file whose server hash moved since the pull
- * while the local copy also changed is a conflict.
+ * while the local copy also changed is a conflict. A pulled file deleted on the server since is not sent again when it
+ * is unchanged here (deletedOnServer), and is a conflict when it was edited here.
  */
 export function planPush(local: Map<string, string>, server: WorkspaceFileView[], sync: SyncRecord | undefined, deleteMissing: boolean): PushPlan {
   const serverByPath = new Map(server.filter((file) => file.status !== "deleted").map((file) => [file.path, file.hash]));
   const pulled = sync?.files ?? {};
-  const plan: PushPlan = { ops: [], unchanged: 0, conflicts: [], onlyOnServer: [] };
+  const plan: PushPlan = { ops: [], unchanged: 0, conflicts: [], onlyOnServer: [], deletedOnServer: [] };
   const byPath = ([a]: [string, string], [b]: [string, string]) => a.localeCompare(b);
 
   for (const [path, content] of [...local].sort(byPath)) {
-    const hash = sha256(content);
-    const serverHash = serverByPath.get(path);
-    if (serverHash === hash) {
-      plan.unchanged += 1;
-      continue;
-    }
-    if (sync && serverHash !== undefined && changedOnServer(pulled[path], serverHash, hash)) plan.conflicts.push(path);
-    plan.ops.push({ op: "put", path, content });
+    addLocal(plan, path, content, localChange(sha256(content), serverByPath.get(path), sync ? pulled[path] : undefined, Boolean(sync)));
   }
-
   for (const [path, serverHash] of [...serverByPath].sort(byPath)) {
-    if (local.has(path)) continue;
-    const pulledHash = pulled[path];
-    if (deleteMissing || pulledHash === serverHash) plan.ops.push({ op: "delete", path });
-    else if (pulledHash === undefined) plan.onlyOnServer.push(path);
-    else plan.conflicts.push(path);
+    if (!local.has(path)) addMissing(plan, path, deleteMissing ? "delete" : missingHere(serverHash, pulled[path]));
   }
   return plan;
+}
+
+function addLocal(plan: PushPlan, path: string, content: string, kind: ReturnType<typeof localChange>): void {
+  if (kind === "unchanged") plan.unchanged += 1;
+  else if (kind === "deletedOnServer") plan.deletedOnServer.push(path);
+  else {
+    if (kind === "conflict") plan.conflicts.push(path);
+    plan.ops.push({ op: "put", path, content });
+  }
+}
+
+function addMissing(plan: PushPlan, path: string, kind: ReturnType<typeof missingHere>): void {
+  if (kind === "delete") plan.ops.push({ op: "delete", path });
+  else if (kind === "onlyOnServer") plan.onlyOnServer.push(path);
+  else plan.conflicts.push(path);
+}
+
+/** A server file that is not here: deleted when the last pull wrote it unchanged, kept when never pulled, else a conflict. */
+function missingHere(serverHash: string, pulledHash: string | undefined): "delete" | "onlyOnServer" | "conflict" {
+  if (pulledHash === serverHash) return "delete";
+  return pulledHash === undefined ? "onlyOnServer" : "conflict";
+}
+
+/** What a push does with one local file: nothing (same as the server, or deleted there and unchanged here), or a put (a conflict when the other side changed too). */
+function localChange(hash: string, serverHash: string | undefined, pulledHash: string | undefined, synced: boolean): "unchanged" | "deletedOnServer" | "conflict" | "put" {
+  if (serverHash === hash) return "unchanged";
+  if (!synced) return "put";
+  if (serverHash === undefined) {
+    if (pulledHash === undefined) return "put";
+    return hash === pulledHash ? "deletedOnServer" : "conflict";
+  }
+  return changedOnServer(pulledHash, serverHash, hash) ? "conflict" : "put";
 }
 
 /** The server copy moved since the pull (or was never pulled) while the local copy differs from it too. */

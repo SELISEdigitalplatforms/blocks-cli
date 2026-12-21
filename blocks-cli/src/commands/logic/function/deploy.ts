@@ -91,9 +91,13 @@ export async function logicFunctionDeploy(argv: string[]): Promise<void> {
 
   if (commitFirst) {
     const done = requireCommitted(await commitWorkspace(ctx, draftVersion, message));
-    commitId = done.commit?.id ?? commitId;
+    // Never fall back to the older head: that would deploy code without the changes just committed.
+    commitId = done.commit?.id;
   }
-  if (!commitId) throw new CliActionableError("The commit id is unknown after the commit.", "function_request_failed");
+  if (!commitId) {
+    throw new CliActionableError("The draft was committed, but the answer named no commit id, so nothing was deployed.", "function_request_failed",
+      "Find the new commit (blocks logic function history), then deploy it: blocks logic function deploy --commit <id> --yes");
+  }
 
   const { deployId } = await startDeploy(ctx, commitId);
   if (noWait) {

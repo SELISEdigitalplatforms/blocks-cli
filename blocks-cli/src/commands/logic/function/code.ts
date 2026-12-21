@@ -120,8 +120,8 @@ async function dropCreatedPermission(ctx: FnContext, resource: string, cause: un
     const itemId = found.data?.find((row) => row.resource === resource)?.itemId;
     if (!itemId) throw new Error("IAM does not list it");
     await blocksRequest<unknown>(`/iam/v4/iam/permissions/${encodeURIComponent(itemId)}`, { ...common, method: "DELETE" });
-  } catch (cleanup) {
-    const why = cleanup instanceof Error ? cleanup.message : String(cleanup);
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
     const first = cause instanceof Error ? cause.message : String(cause);
     console.error(`Warning: create failed (${first}) and the IAM permission ${resource} could not be removed (${why}). Archive it in the IAM permissions page or with the IAM API.`);
   }
@@ -202,8 +202,8 @@ function applyBehaviourFlags(flags: Record<string, string | boolean>, next: Reco
 }
 
 /** New function: `functions/[folder/]<id>.ts` plus `.blocks/functions/<id>.json`, Restricted (stored as private, with its IAM permission) unless --visibility public or signed-in. */
-export async function logicFunctionCreate(argv: string[]): Promise<void> {
-  const { args, flags } = parseCommand(argv);
+/** The checked flags of `create`: id, visibility, folder, name and routes. */
+function createInput(argv: string[], args: string[], flags: Record<string, string | boolean>) {
   const usage = "blocks logic function create <id> [--name <n>] [--visibility restricted|signed-in|public] [--folder <a/b>] [--route \"GET /path\"]... [--yes]";
   const id = requireFunctionId(args[0], usage);
   const visibility = visibilityOf(stringFlag(flags, "visibility") || "private");
@@ -211,7 +211,12 @@ export async function logicFunctionCreate(argv: string[]): Promise<void> {
   if (folder && !validFolder(folder)) throw new CliActionableError("--folder is at most 3 folder names (letters, digits, '_', '-', '.').", "FN_BAD_REQUEST");
   const name = stringFlag(flags, "name") || undefined;
   if (name && name.length > 128) throw new CliActionableError("--name is at most 128 characters.", "FN_BAD_REQUEST");
-  const routes = parseRoutes(collectRepeated(argv, "route"));
+  return { id, visibility, folder, name, routes: parseRoutes(collectRepeated(argv, "route")) };
+}
+
+export async function logicFunctionCreate(argv: string[]): Promise<void> {
+  const { args, flags } = parseCommand(argv);
+  const { id, visibility, folder, name, routes } = createInput(argv, args, flags);
   const ctx = await context(flags);
 
   const copy = await getWorkingCopy(ctx);
@@ -285,7 +290,8 @@ export async function logicFunctionSettings(argv: string[]): Promise<void> {
 
 /**
  * Read-merge-write of `.blocks/functions/<id>.json`: only the flags given change. --visibility private on a function
- * without a permission creates one in IAM (as the console does). --visibility public or signed-in keeps the resource (no check).
+ * without a permission creates one in IAM (as the console does); when the draft write then fails, that permission is
+ * removed again. --visibility public or signed-in keeps the resource (no check).
  */
 export async function logicFunctionSet(argv: string[]): Promise<void> {
   const { args, flags } = parseCommand(argv);
@@ -307,8 +313,15 @@ export async function logicFunctionSet(argv: string[]): Promise<void> {
     return;
   }
   await confirmMutation(flags, `Change the settings of function '${id}' in the functions draft.`);
-  if (needsPermission) next.access = { resource: await createFunctionPermission(ctx, id) };
-  const result = await applyChanges(ctx, copy.version, [{ op: "put", path: settingsPath(id), content: `${JSON.stringify(next, null, 2)}\n` }]);
+  const created = needsPermission ? await createFunctionPermission(ctx, id) : undefined;
+  if (created) next.access = { resource: created };
+  let result: Awaited<ReturnType<typeof applyChanges>>;
+  try {
+    result = await applyChanges(ctx, copy.version, [{ op: "put", path: settingsPath(id), content: `${JSON.stringify(next, null, 2)}\n` }]);
+  } catch (error) {
+    if (created) await dropCreatedPermission(ctx, created, error);
+    throw error;
+  }
   writeOutput({ functionId: id, settings: next, version: result.version, findings: result.findings }, flags);
 }
 
