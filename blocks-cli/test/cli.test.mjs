@@ -4025,6 +4025,8 @@ test("new web --dry-run writes no files and makes no tenant change", async () =>
   try {
     await writeProjectModeAuth(configDir, server.url);
     const env = testEnv(configDir, { BLOCKS_SECRET_STORE: "file" });
+    // The first run of any command upgrades a pre-instance config once (#91, spec 6.7); do that before the snapshot.
+    assert.equal((await runAsync(["instance", "list"], { cwd, env })).status, 0);
     const configBefore = await readFile(join(configDir, "config.json"), "utf8");
     const result = await runAsync([
       "new", "web", "preview-app", "--x-blocks-key", "project-tenant",

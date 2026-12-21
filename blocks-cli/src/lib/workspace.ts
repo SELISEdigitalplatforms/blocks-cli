@@ -3,8 +3,17 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseFlags, stringFlag } from "./args.js";
 import { CliActionableError } from "./errors.js";
-import { BlocksProjectSelection, readConfig, resolveAccountProfile, writeConfig } from "./config.js";
+import { BlocksProjectSelection, findInstance, readConfig, resolveAccountProfile, writeConfig, type InstanceRecord } from "./config.js";
+import { instancePin } from "./instances.js";
 import { isInteractive, promptText } from "./prompt.js";
+
+/** The instance a project folder belongs to, matched by API base URL + X-Blocks-Key. No secrets; safe to commit. */
+export type BlocksWorkspaceInstancePin = {
+  name?: string;
+  apiBaseUrl?: string;
+  apiKey?: string;
+  osBaseUrl?: string;
+};
 
 export type BlocksWorkspaceConfig = {
   data?: {
@@ -14,6 +23,7 @@ export type BlocksWorkspaceConfig = {
   localization?: {
     dictionaries?: string;
   };
+  instance?: BlocksWorkspaceInstancePin;
   /** Logic workflow bindings: relative file path → workflowId (Phase 1 create-only). */
   logic?: {
     workflows?: Record<string, string>;
@@ -101,13 +111,13 @@ export async function saveSelectedProject(
   details: Omit<BlocksProjectSelection, "tenantId"> = {}
 ): Promise<void> {
   const global = await readConfig();
-  const { name, profile } = await resolveAccountProfile(global, accountOverride);
+  const { instance, name, profile } = await resolveAccountProfile(global, accountOverride);
   await writeConfig({
     ...global,
     accounts: {
       ...global.accounts,
       [name]: {
-        ...profile,
+        ...global.accounts[name],
         selectedProject: {
           ...profile.selectedProject,
           ...details,
@@ -120,19 +130,28 @@ export async function saveSelectedProject(
   // Pin the selection to this workspace -- creating blocks.json if there is
   // none yet -- so a 'blocks use' in another directory can't retarget it. The
   // home directory is never pinned; there the account selection alone applies.
+  // The instance pin travels with it, so the folder keeps its instance too.
+  const record = findInstance(global, instance);
+  await writeWorkspacePin({ project: { tenantId }, ...(record ? { instance: instancePin(record) } : {}) });
+}
+
+/** Writes the instance pin alone (`blocks instance use <name> --pin`); returns the blocks.json path, if any. */
+export async function saveInstancePin(record: InstanceRecord): Promise<string | undefined> {
+  return await writeWorkspacePin({ instance: instancePin(record) });
+}
+
+async function writeWorkspacePin(pin: { instance?: BlocksWorkspaceInstancePin; project?: { tenantId: string } }): Promise<string | undefined> {
   const workspace = await findWorkspace();
   const cwd = resolve(process.cwd());
   const path = workspace?.path ?? (cwd === resolve(homedir()) || dirname(cwd) === cwd ? undefined : join(cwd, "blocks.json"));
-  if (path) {
-    const local = workspace?.config ?? {};
-    await writeFile(path, `${JSON.stringify({
-      ...local,
-      project: {
-        ...local.project,
-        tenantId
-      }
-    }, null, 2)}\n`);
-  }
+  if (!path) return undefined;
+  const local = workspace?.config ?? {};
+  await writeFile(path, `${JSON.stringify({
+    ...local,
+    ...(pin.instance ? { instance: pin.instance } : {}),
+    ...(pin.project ? { project: { ...local.project, ...pin.project } } : {})
+  }, null, 2)}\n`);
+  return path;
 }
 
 export async function clearSelectedProject(accountOverride?: string): Promise<string | undefined> {

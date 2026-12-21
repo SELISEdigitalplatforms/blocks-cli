@@ -17,7 +17,7 @@ const catalogPath = join(cliSrc, "lib", "command-catalog.ts");
 const docsPath = join(root, "blocks-cli", "command-docs.json");
 const check = process.argv.includes("--check");
 
-const GLOBAL_FLAGS = new Set(["json", "api-url", "account", "project", "dry-run", "yes"]);
+const GLOBAL_FLAGS = new Set(["json", "api-url", "account", "instance", "project", "dry-run", "yes"]);
 const FLAG_READERS =
   /(?:stringFlag|booleanFlag|listFlag|integerFlag|optionalIntegerFlag|optionalBooleanFlag|jsonFlag|isoTime|boundedInteger|limitValue)\s*\(\s*flags\s*,\s*"([^"]+)"/g;
 // Repeatable flags (`--route "GET /a" --route "POST /b"`) are read off argv, since parseFlags keeps only the last.
@@ -49,7 +49,11 @@ const LIB_FLAG_HELPERS = [
   [/buildCreateBodyFromFlags\s*\(/, ["name", "cron", "url", "method", "header", "signing-secret", "payload", "description", "start-date", "end-date"]],
   [/buildUpdateOverrides\s*\(/, ["name", "description", "cron", "payload", "start-date", "end-date", "header", "url", "method", "signing-secret", "active", "inactive"]],
   [/parseSchedulerPaging\s*\(/, ["page", "page-size"]],
-  [/intervalMs\s*\(/, "interval-ms"]
+  [/intervalMs\s*\(/, "interval-ms"],
+  // blocks instance: discovery records, saving and the version check (lib/instances.ts).
+  [/recordFromDiscovery\s*\(/, ["name", "client-id", "display-name", "strict-version"]],
+  [/confirmAndSave\s*\(/, "use"],
+  [/strictFlag\s*\(/, "strict-version"]
 ];
 
 const indexSource = readFileSync(join(cliSrc, "index.ts"), "utf8");

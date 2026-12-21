@@ -11,7 +11,7 @@ export async function authStatus(argv: string[] = []): Promise<void> {
   const store = await readTokenStore();
   const accountOverride = stringFlag(flags, "account") || undefined;
 
-  const { name } = await resolveAccountProfile(config, accountOverride);
+  const { instance, name } = await resolveAccountProfile(config, accountOverride);
   const tenantId = await optionalSelectedProject(flags);
   const accountToken = store.accounts[name]?.account;
   const projectToken = tenantId
@@ -28,6 +28,7 @@ export async function authStatus(argv: string[] = []): Promise<void> {
     return;
   }
 
+  console.log(`Instance: ${instance}`);
   console.log(`Account access token: ${tokenState(accountToken?.accessToken, accountToken?.expiresAt)}`);
   console.log(`Account refresh token: ${tokenState(accountToken?.refreshToken, accountToken?.refreshTokenExpiresAt)}`);
   console.log(`Project access token: ${tokenState(projectToken?.accessToken, projectToken?.expiresAt)}`);

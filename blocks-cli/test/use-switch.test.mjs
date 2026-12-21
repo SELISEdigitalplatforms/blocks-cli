@@ -281,3 +281,25 @@ test("use: selecting the current project again does not stop and restart it (C7)
     await ctx.iam.close();
   }
 });
+
+test("use: the switch writes the instance pin next to the project pin, and the pin wins over the active instance (#91 H8, H9)", async () => {
+  const ctx = await setup();
+  try {
+    await selectA(ctx);
+    const workspace = await readJson(join(ctx.cwd, "blocks.json"));
+    assert.deepEqual(workspace, {
+      instance: { name: "migrated-alpha", apiBaseUrl: ctx.iam.url, apiKey: "alpha-root", osBaseUrl: ctx.iam.url },
+      project: { tenantId: "tenant-a" }
+    });
+
+    // Another instance becomes active; in this folder the pin still selects the account's instance.
+    const active = await run(["instance", "use", "selise-cloud", "--json"], ctx);
+    assert.equal(active.status, 0, active.stderr);
+    const switched = await run(["use", "tenant-b", "--json"], ctx);
+    assert.equal(switched.status, 0, switched.stderr);
+    assert.deepEqual(ctx.iam.state.calls, ["stop", "impersonate:tenant-b"]);
+    assert.equal((await readJson(join(ctx.cwd, "blocks.json"))).instance.name, "migrated-alpha");
+  } finally {
+    await ctx.iam.close();
+  }
+});

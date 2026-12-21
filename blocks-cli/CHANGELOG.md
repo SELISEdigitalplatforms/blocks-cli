@@ -30,6 +30,38 @@ published), because the `logic function` family is replaced.
 - **`blocks pull` writes `logic/functions.json` from the live commit** (`GET
   functionapp/functions`: id, name, visibility, triggers, routes, access).
 
+### Added (instances)
+
+- **Named Blocks instances** (#91): `blocks instance add|list|show|use|remove|export|import`
+  and the global `--instance <name>`. `selise-cloud` is built in and stays the default.
+  `instance add <url>` discovers an instance from its `/.well-known/blocks.json` (on the
+  given host, then the derived console host), falling back to the console's
+  `runtime-config.js` (then `--client-id` is needed, except on SELISE cloud hosts); it
+  validates the instance's IAM OIDC discovery and refuses non-v4 or non-gateway instances.
+  `--manual` enters the values by hand. Export/import use the browser extension's
+  configuration JSON, or the CLI's own `{"blocksInstances": 1, ...}` format.
+- **`blocks.json` pins the instance**: `blocks use <tenantId>` writes `instance` (name, API
+  base URL, X-Blocks-Key, console URL; no secrets) next to `project`, and commands in that
+  folder use the matching local instance whatever the active one is.
+- **Accounts belong to an instance**: `blocks login [--instance <n>]` binds the account to
+  the resolved instance; an account used against another instance fails with
+  `account_instance_mismatch` before anything is sent.
+- **CI overrides**: `BLOCKS_CLI_INSTANCE` selects the instance; `BLOCKS_CLI_API_URL`,
+  `BLOCKS_CLI_OIDC_URL`, `BLOCKS_CLI_OS_URL` (as in PR #61), `BLOCKS_CLI_ROOT_TENANT_ID` and
+  `BLOCKS_CLI_CLIENT_ID` override one field of the resolved instance each.
+  `--strict-version` / `BLOCKS_CLI_STRICT_VERSION=1` turn the platform-version warning into
+  a refusal.
+
+### Changed (instances)
+
+- **Config upgrade on first run**: a config without `configVersion` is copied to
+  `config.v1.bak.json` and rewritten once as `configVersion: 2`. `default` and accounts on
+  the compiled SELISE cloud values belong to `selise-cloud`; other accounts get a
+  `migrated-<account>` instance from their stored hosts. Tokens are untouched, and each
+  account keeps its `apiUrl`/`oidcUrl`/`osUrl`/`clientId`/`rootTenantId`, so an older CLI can
+  still read the file. A failed upgrade leaves `config.json` unchanged
+  (`config_migration_failed`).
+
 ### Added (functions)
 
 - `push` sends only what differs, in batches of 200 changes / 2 MiB, refuses files that
