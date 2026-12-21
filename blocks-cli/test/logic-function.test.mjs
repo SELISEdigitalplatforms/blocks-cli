@@ -75,6 +75,13 @@ const ORDERS_FILE = "functions/orders.ts";
 const ORDERS_SETTINGS = ".blocks/functions/orders.json";
 const APP_DIR = "functions-app";
 const JSON_TYPE = "application/json";
+const ORDERS_RESOURCE = "fn::orders::abcd1234";
+const LIB_THEIRS = "export const x = 'theirs';\n";
+const LIB_MINE = "export const x = 'mine';\n";
+const VISIBILITY_FLAG = "--visibility";
+const INTERVAL_FLAG = "--interval-ms";
+const NEW_LIB_TEXT = "export const y = 1;\n";
+const MINE_TEXT = "export const mine = 1;\n";
 
 const START_FILES = {
   [ORDERS_FILE]: "const handler: FnHandler = async () => ({ ok: true });\nexport default handler;\n",
@@ -112,11 +119,12 @@ function changes(state, options, call) {
   return answer(200, { version: state.version, findings: [] });
 }
 
-function commit(state, call) {
+function commit(state, options, call) {
   state.commits += 1;
   state.head = `c${state.commits}`;
   state.base = { ...state.files };
   state.version += 1;
+  if (options.commitWithoutId) return answer(200, { committed: true, commit: null, conflicts: [], version: state.version });
   return answer(200, { committed: true, commit: { id: state.head, message: call.body.message, createdAt: "2026-12-11T00:00:00Z", fileCount: 3 }, conflicts: [], version: state.version });
 }
 
@@ -176,7 +184,7 @@ function routes(state, options) {
     [`GET ${OS}/workspace`]: () => answer(200, { baseCommitId: state.head, headCommitId: state.head, version: state.version, behind: false, files: fileView(state), conflicts: [] }),
     [`GET ${OS}/workspace/file`]: (call) => workspaceFile(state, call),
     [`POST ${OS}/workspace/changes`]: (call) => changes(state, options, call),
-    [`POST ${OS}/workspace/commit`]: (call) => commit(state, call),
+    [`POST ${OS}/workspace/commit`]: (call) => commit(state, options, call),
     [`GET ${OS}/settings`]: () => answer(200, state.settings),
     [`PUT ${OS}/settings`]: (call) => putSettings(state, options, call.body),
     [`GET ${OS}/config-status`]: () => answer(200, { config: {}, secrets: {} }),
@@ -186,7 +194,7 @@ function routes(state, options) {
       state.settings.deployedCommitId = call.body.commitId;
       return answer(200, state.settings);
     },
-    [`GET ${OS}/functions/orders/access`]: () => answer(200, { resource: "fn::orders::abcd1234", organizationId: "default", registered: true, archived: false, permissionId: "perm-1", rolesWithAccess: [] }),
+    [`GET ${OS}/functions/orders/access`]: () => answer(200, { resource: ORDERS_RESOURCE, organizationId: "default", registered: true, archived: false, permissionId: "perm-1", rolesWithAccess: [] }),
     "POST /iam/v4/iam/permissions/create": (call) => createPermission(state, options, call.body),
     "POST /iam/v4/iam/permissions": () => answer(200, { data: [{ itemId: "perm-new", resource: state.permission?.resource }] }),
     "DELETE /iam/v4/iam/permissions/perm-new": () => (options.permissionDeleteFails ? answer(500, { message: "boom" }) : answer(200, { isSuccess: true })),
@@ -197,6 +205,8 @@ function routes(state, options) {
     "POST /api/fn/manage/deploys": (call) => startDeploy(state, options, call.body),
     [`GET /api/fn/manage/deploys/${DEPLOY_ID}`]: () => pollDeploy(state, options),
     [`GET /api/fn/manage/deploys/${DEPLOY_ID}/lockfile`]: () => ({ status: 200, raw: "{\n  \"lockfileVersion\": 3\n}\n", headers: { "content-type": `${JSON_TYPE}; charset=utf-8` } }),
+    "POST /api/fn/manage/playground/action": (call) => answer(202, { requestId: `act-${call.body.functionId}` }),
+    "POST /api/fn/manage/playground/schedule": (call) => answer(202, { requestId: `sch-${call.body.functionId}` }),
     "POST /api/fn/manage/pause": noContent,
     "POST /api/fn/manage/resume": noContent,
     "GET /api/fn/manage/status": () => answer(200, { tenantId: PROJECT, state: "running", pods: { desired: 1, ready: 1 }, plan: { plan: "free", maxPods: 1 } }),
@@ -318,13 +328,13 @@ test("push refuses a file changed on the server and here since the pull, and a f
   const { server } = where;
   try {
     assert.equal((await fn(where, "pull")).status, 0);
-    server.state.files[LIB_FILE] = "export const x = 'theirs';\n";
-    await writeFile(appFile(where, LIB_FILE), "export const x = 'mine';\n");
+    server.state.files[LIB_FILE] = LIB_THEIRS;
+    await writeFile(appFile(where, LIB_FILE), LIB_MINE);
     const refused = await fn(where, "push", "--yes");
     assert.equal(refused.status, 1);
     assert.equal(errorOf(refused).code, "FN_CONFLICT");
     assert.deepEqual(errorOf(refused).errors.conflicts, [LIB_FILE]);
-    assert.equal(server.state.files[LIB_FILE], "export const x = 'theirs';\n", "nothing overwritten");
+    assert.equal(server.state.files[LIB_FILE], LIB_THEIRS, "nothing overwritten");
 
     await writeFile(appFile(where, "lib/big.ts"), `export const s = "${"a".repeat(530_000)}";\n`);
     const big = await fn(where, "push", "--force", "--yes");
@@ -367,7 +377,7 @@ test("create makes a Private function with its IAM permission (a taken name pick
     assert.deepEqual(settings, { visibility: "private", triggers: ["http"], routes: [{ method: "POST", path: "/quotes" }], access: { resource: state.permission.resource } });
     assert.match(state.files["functions/shop/ship-quote.ts"], /FnHandler/);
 
-    assert.equal(errorOf(await fn(where, "create", "ship-quote", "--visibility", "public", "--yes")).code, "FN_CONFLICT");
+    assert.equal(errorOf(await fn(where, "create", "ship-quote", VISIBILITY_FLAG, "public", "--yes")).code, "FN_CONFLICT");
     assert.equal(errorOf(await fn(where, "create", "Ship_Quote", "--yes")).code, "FN_BAD_REQUEST");
   } finally {
     await where.server.close();
@@ -378,15 +388,15 @@ test("set --visibility accepts signed-in and restricted (stored as private); a b
   const where = await setup();
   const { state } = where.server;
   try {
-    const signedIn = await fn(where, "set", "orders", "--visibility", "signed-in", "--yes");
+    const signedIn = await fn(where, "set", "orders", VISIBILITY_FLAG, "signed-in", "--yes");
     assert.equal(signedIn.status, 0, signedIn.stderr);
     const settings = JSON.parse(state.files[ORDERS_SETTINGS]);
     assert.equal(settings.visibility, "signed-in");
-    assert.equal(settings.access.resource, "fn::orders::abcd1234", "kept");
-    const restricted = await fn(where, "set", "orders", "--visibility", "restricted", "--yes");
+    assert.equal(settings.access.resource, ORDERS_RESOURCE, "kept");
+    const restricted = await fn(where, "set", "orders", VISIBILITY_FLAG, "restricted", "--yes");
     assert.equal(restricted.status, 0, restricted.stderr);
     assert.equal(JSON.parse(state.files[ORDERS_SETTINGS]).visibility, "private");
-    assert.notEqual((await fn(where, "set", "orders", "--visibility", "friends", "--yes")).status, 0);
+    assert.notEqual((await fn(where, "set", "orders", VISIBILITY_FLAG, "friends", "--yes")).status, 0);
   } finally {
     await where.server.close();
   }
@@ -401,7 +411,7 @@ test("set merges flags into the settings file; access grant gives a role the fun
     const settings = JSON.parse(state.files[ORDERS_SETTINGS]);
     assert.deepEqual(settings.triggers, ["http", "action"]);
     assert.equal(settings.rateLimitPerMinute, 120);
-    assert.equal(settings.access.resource, "fn::orders::abcd1234", "kept");
+    assert.equal(settings.access.resource, ORDERS_RESOURCE, "kept");
 
     const grant = await fn(where, "access", "grant", "orders", "--role", "sales", "--yes");
     assert.equal(grant.status, 0, grant.stderr);
@@ -416,7 +426,7 @@ test("deploy commits the draft, waits for the build, then records the live commi
   const { state } = where.server;
   state.files[LIB_FILE] = "export const x = 3;\n";
   try {
-    const result = await fn(where, "deploy", "--message", "v2", "--interval-ms", "200", "--yes");
+    const result = await fn(where, "deploy", "--message", "v2", INTERVAL_FLAG, "200", "--yes");
     assert.equal(result.status, 0, result.stderr);
     const out = JSON.parse(result.stdout);
     assert.equal(out.status, "succeeded");
@@ -436,7 +446,7 @@ test("deploy commits the draft, waits for the build, then records the live commi
 test("deploy wait keeps polling through 503 and 429 answers (the deploy goes on) and still records the result", async () => {
   const where = await setup({ busyPolls: 3 });
   try {
-    const result = await fn(where, "deploy", "--interval-ms", "200", "--yes");
+    const result = await fn(where, "deploy", INTERVAL_FLAG, "200", "--yes");
     assert.equal(result.status, 0, result.stderr);
     assert.equal(JSON.parse(result.stdout).status, "succeeded");
     assert.ok(where.server.state.requests.filter((r) => r.path === `/api/fn/manage/deploys/${DEPLOY_ID}`).length >= 5);
@@ -448,7 +458,7 @@ test("deploy wait keeps polling through 503 and 429 answers (the deploy goes on)
 test("deploy wait gives up only at its own timeout, and says the last answer", async () => {
   const where = await setup({ busyPolls: 1000 });
   try {
-    const result = await fn(where, "deploys", "wait", DEPLOY_ID, "--timeout", "10", "--interval-ms", "200");
+    const result = await fn(where, "deploys", "wait", DEPLOY_ID, "--timeout", "10", INTERVAL_FLAG, "200");
     assert.equal(result.status, 1);
     const error = errorOf(result);
     assert.equal(error.error?.code ?? error.code, "FN_DEPLOY_WAIT_TIMEOUT");
@@ -460,7 +470,7 @@ test("deploy wait gives up only at its own timeout, and says the last answer", a
 test("a failed live record after a good deploy is a warning with a hint: exit 0", async () => {
   const where = await setup({ liveFails: true });
   try {
-    const result = await fn(where, "deploy", "--interval-ms", "200", "--yes");
+    const result = await fn(where, "deploy", INTERVAL_FLAG, "200", "--yes");
     assert.equal(result.status, 0, result.stderr);
     assert.equal(JSON.parse(result.stdout).recordedInOs, false);
     assert.match(result.stderr, /deploys wait d0123456789abcdef0123/);
@@ -513,7 +523,7 @@ test("deploy refusals come back as plain FN_* codes", async () => {
 
   const failing = await setup({ deployFails: true });
   try {
-    const result = await fn(failing, "deploy", "--commit", "c1", "--interval-ms", "200", "--yes");
+    const result = await fn(failing, "deploy", "--commit", "c1", INTERVAL_FLAG, "200", "--yes");
     assert.equal(result.status, 1);
     assert.equal(errorOf(result).code, "FN_DEPLOY_BUILD_FAILED");
     assert.equal(failing.server.state.live, undefined, "a failed deploy is never recorded");
@@ -656,8 +666,8 @@ test("push without a sync record refuses to overwrite server files (FN_NO_SYNC_B
   const { server } = where;
   try {
     await mkdir(appFile(where, "lib"), { recursive: true });
-    await writeFile(appFile(where, LIB_FILE), "export const x = 'mine';\n");
-    await writeFile(appFile(where, "lib/new.ts"), "export const y = 1;\n");
+    await writeFile(appFile(where, LIB_FILE), LIB_MINE);
+    await writeFile(appFile(where, "lib/new.ts"), NEW_LIB_TEXT);
     const refused = await fn(where, "push", "--yes");
     assert.equal(refused.status, 1);
     const error = errorOf(refused);
@@ -671,7 +681,7 @@ test("push without a sync record refuses to overwrite server files (FN_NO_SYNC_B
     const forced = await fn(where, "push", "--force", "--yes");
     assert.equal(forced.status, 0, forced.stderr);
     assert.deepEqual(JSON.parse(forced.stdout).overwrites, [LIB_FILE]);
-    assert.equal(server.state.files[LIB_FILE], "export const x = 'mine';\n");
+    assert.equal(server.state.files[LIB_FILE], LIB_MINE);
   } finally {
     await server.close();
   }
@@ -681,10 +691,10 @@ test("push without a sync record that only adds new files is not refused", async
   const where = await setup();
   try {
     await mkdir(appFile(where, "lib"), { recursive: true });
-    await writeFile(appFile(where, "lib/new.ts"), "export const y = 1;\n");
+    await writeFile(appFile(where, "lib/new.ts"), NEW_LIB_TEXT);
     const pushed = await fn(where, "push", "--yes");
     assert.equal(pushed.status, 0, pushed.stderr);
-    assert.equal(where.server.state.files["lib/new.ts"], "export const y = 1;\n");
+    assert.equal(where.server.state.files["lib/new.ts"], NEW_LIB_TEXT);
     assert.equal(where.server.state.files[LIB_FILE], START_FILES[LIB_FILE]);
   } finally {
     await where.server.close();
@@ -720,6 +730,119 @@ test("a settings list change still refused after 3 tries exits with FN_CONFLICT 
     assert.equal(refused.status, 1);
     assert.equal(errorOf(refused).code, "FN_CONFLICT");
     assert.ok(!state.settings.pausedFunctions.includes("orders"));
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("send-action and run-schedule go to the Function service playground with the project as x-blocks-key", async () => {
+  const where = await setup();
+  const { state } = where.server;
+  try {
+    const sent = await fn(where, "send-action", "orders", "--action", "order.created", "--payload", "{\"id\":1}", "--yes");
+    assert.equal(sent.status, 0, sent.stderr);
+    assert.equal(JSON.parse(sent.stdout).requestId, "act-orders");
+    const action = state.requests.find((r) => r.path === "/api/fn/manage/playground/action");
+    assert.deepEqual(action.body, { functionId: "orders", action: "order.created", payload: "{\"id\":1}" });
+    assert.equal(action.headers["x-blocks-key"], PROJECT);
+    assert.equal(action.headers.authorization, PROJECT_BEARER);
+
+    const ran = await fn(where, "run-schedule", "orders", "--index", "1", "--yes");
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.equal(JSON.parse(ran.stdout).requestId, "sch-orders");
+    assert.deepEqual(state.requests.find((r) => r.path === "/api/fn/manage/playground/schedule").body, { functionId: "orders", index: 1 });
+    assert.equal(state.requests.filter((r) => r.path.startsWith(`${OS}/playground`)).length, 0, "nothing goes to OS");
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("push never brings back a file deleted on the server; an edited one is a conflict", async () => {
+  const where = await setup();
+  const { state } = where.server;
+  try {
+    assert.equal((await fn(where, "pull")).status, 0);
+    delete state.files[LIB_FILE];
+    const plan = JSON.parse((await fn(where, "push", "--dry-run")).stdout);
+    assert.deepEqual(plan.put, []);
+    assert.deepEqual(plan.deletedOnServer, [LIB_FILE]);
+    const pushed = await fn(where, "push", "--yes");
+    assert.equal(pushed.status, 0, pushed.stderr);
+    assert.equal(state.files[LIB_FILE], undefined, "not created again");
+
+    await writeFile(appFile(where, LIB_FILE), LIB_MINE);
+    const refused = await fn(where, "push", "--yes");
+    assert.equal(refused.status, 1);
+    assert.equal(errorOf(refused).code, "FN_CONFLICT");
+    assert.deepEqual(errorOf(refused).errors.conflicts, [LIB_FILE]);
+    assert.equal(state.files[LIB_FILE], undefined);
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("pull keeps a file made here that the server also got; after a merge by hand push sends it", async () => {
+  const where = await setup();
+  const { state } = where.server;
+  const NEW_FILE = "lib/util.ts";
+  try {
+    assert.equal((await fn(where, "pull")).status, 0);
+    await writeFile(appFile(where, NEW_FILE), MINE_TEXT);
+    state.files[NEW_FILE] = "export const theirs = 1;\n";
+    state.files[LIB_FILE] = LIB_THEIRS;
+    await writeFile(appFile(where, LIB_FILE), LIB_MINE);
+
+    const pulled = await fn(where, "pull");
+    assert.equal(pulled.status, 0, pulled.stderr);
+    assert.deepEqual(JSON.parse(pulled.stdout).keptLocalEdits.sort(), [LIB_FILE, NEW_FILE].sort());
+    assert.equal(await readFile(appFile(where, NEW_FILE), "utf8"), MINE_TEXT, "local work not overwritten");
+
+    // Merged by hand: push now sends both, with no FN_CONFLICT loop.
+    await writeFile(appFile(where, LIB_FILE), "export const x = 'merged';\n");
+    const pushed = await fn(where, "push", "--yes");
+    assert.equal(pushed.status, 0, pushed.stderr);
+    assert.equal(state.files[LIB_FILE], "export const x = 'merged';\n");
+    assert.equal(state.files[NEW_FILE], MINE_TEXT);
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("pull of an empty draft into a new folder writes the sync record", async () => {
+  const where = await setup();
+  where.server.state.files = {};
+  try {
+    const pulled = await fn(where, "pull", "--dir", "fresh/app");
+    assert.equal(pulled.status, 0, pulled.stderr);
+    const sync = JSON.parse(await readFile(join(where.cwd, "fresh/app/.blocks-sync.json"), "utf8"));
+    assert.deepEqual(sync.files, {});
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("set --visibility restricted removes the IAM permission it made when writing the draft fails", async () => {
+  const where = await setup({ changesRefused: true });
+  where.server.state.files[ORDERS_SETTINGS] = "{\n  \"visibility\": \"public\",\n  \"triggers\": [\"http\"]\n}\n";
+  try {
+    const result = await fn(where, "set", "orders", VISIBILITY_FLAG, "restricted", "--yes");
+    assert.equal(result.status, 1);
+    assert.ok(where.server.state.permission, "a permission was made");
+    assert.ok(where.server.state.requests.some((r) => r.method === "DELETE" && r.path === "/iam/v4/iam/permissions/perm-new"), "and removed again");
+  } finally {
+    await where.server.close();
+  }
+});
+
+test("deploy stops when the commit answer names no commit id (never deploys the older head)", async () => {
+  const where = await setup({ commitWithoutId: true });
+  const { state } = where.server;
+  state.files[LIB_FILE] = "export const x = 3;\n";
+  try {
+    const result = await fn(where, "deploy", "--yes");
+    assert.equal(result.status, 1);
+    assert.equal(errorOf(result).code, "function_request_failed");
+    assert.equal(state.requests.filter((r) => r.path === "/api/fn/manage/deploys").length, 0, "no deploy started");
   } finally {
     await where.server.close();
   }

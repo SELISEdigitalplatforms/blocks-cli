@@ -1179,11 +1179,11 @@
   },
   "logic function pull": {
     "summary": "Write the functions draft (or a commit) into a local folder.",
-    "details": "Reads /logic/v4/functionapp/workspace and each file (/logic/v4/functionapp/workspace/file), writes them under --dir (default functions-app/) and records the hashes in .blocks-sync.json. --commit <id> or --live pulls a commit instead of the draft. A file edited here since the last pull is kept and listed (keptLocalEdits) unless --force. Refuses a folder of another project or one with files that were never pulled, unless --force. Local write only."
+    "details": "Reads /logic/v4/functionapp/workspace and each file (/logic/v4/functionapp/workspace/file), writes them under --dir (default functions-app/) and records the hashes in .blocks-sync.json. --commit <id> or --live pulls a commit instead of the draft. A file edited here since the last pull, or made here and never pulled, is kept and listed (keptLocalEdits) unless --force; it is recorded at the server hash, so after a merge by hand the next push sends it. Refuses a folder of another project or one with files that were never pulled, unless --force. Local write only."
   },
   "logic function push": {
     "summary": "Send local changes to the functions draft (and optionally commit).",
-    "details": "Compares --dir with the draft by SHA-256 and POSTs /logic/v4/functionapp/workspace/changes in batches of at most 200 changes and 2 MiB, each on the version the last one returned. Deletes only files the last pull wrote and you removed (--delete-missing deletes every server file missing here). Refuses with FN_CONFLICT when a file changed on the server and here since the pull (--force overwrites). Without a sync record (the folder was never pulled) a push that would overwrite or delete server files is refused with FN_NO_SYNC_BASE (pull into an empty folder first); --force overwrites them and the output lists them in `overwrites`. Files are at most 512 KiB (FN_TOO_LARGE, nothing sent); paths outside the workspace layout are listed as ignored. A failed batch stops the push and names applied/notApplied files. --commit commits afterwards (FN_MERGE_CONFLICT when the merge conflicts). Mutating unless --dry-run."
+    "details": "Compares --dir with the draft by SHA-256 and POSTs /logic/v4/functionapp/workspace/changes in batches of at most 200 changes and 2 MiB, each on the version the last one returned. Deletes only files the last pull wrote and you removed (--delete-missing deletes every server file missing here). Refuses with FN_CONFLICT when a file changed on the server and here since the pull, or was deleted on the server and edited here (--force overwrites). A pulled file deleted on the server and unchanged here is not sent again (deletedOnServer). Without a sync record (the folder was never pulled) a push that would overwrite or delete server files is refused with FN_NO_SYNC_BASE (pull into an empty folder first); --force overwrites them and the output lists them in `overwrites`. Files are at most 512 KiB (FN_TOO_LARGE, nothing sent); paths outside the workspace layout are listed as ignored. A failed batch stops the push and names applied/notApplied files. --commit commits afterwards (FN_MERGE_CONFLICT when the merge conflicts). Mutating unless --dry-run."
   },
   "logic function diff": {
     "summary": "Show changes between commits, a commit and the draft, or the draft and its base.",
@@ -1412,12 +1412,12 @@
   "logic function send-action": {
     "summary": "Send a test Action to a function (Playground).",
     "positional": "<id>",
-    "details": "POSTs /logic/v4/functionapp/playground/action {functionId, action, payload}: behaves like a real Action (Function switch must be on, only declared payload fields kept, sender = you, full inbox 503). Prints the request id. Mutating unless --dry-run."
+    "details": "POSTs /api/fn/manage/playground/action {functionId, action, payload} (Function service, x-blocks-key = the project): behaves like a real Action (Function switch must be on, only declared payload fields kept, sender = you, full inbox 503). Prints the request id. Mutating unless --dry-run."
   },
   "logic function run-schedule": {
     "summary": "Run one of a function's schedules now (Playground).",
     "positional": "<id>",
-    "details": "POSTs /logic/v4/functionapp/playground/schedule {functionId, index}. Mutating unless --dry-run."
+    "details": "POSTs /api/fn/manage/playground/schedule {functionId, index} (Function service, x-blocks-key = the project). Mutating unless --dry-run."
   },
   "logic function types": {
     "summary": "Write the SDK type files (FnHandler, ctx.*) for local type checks.",

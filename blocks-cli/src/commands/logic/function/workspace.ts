@@ -69,8 +69,10 @@ export async function logicFunctionPull(argv: string[]): Promise<void> {
   const fetched = await fetchFiles(ctx, await pullPaths(ctx, copy, commitId), commitId);
   const { kept, overwrite, removed } = mergePulled(fetched, local, sync, force);
   await writePulledFiles(dir, overwrite, removed);
+  // Every fetched file is recorded at its server hash, kept ones too: the pull listed them, so the next push sends the
+  // local copy (after a merge by hand) instead of refusing it again as a conflict.
   const hashes: Record<string, string> = {};
-  for (const file of fetched) hashes[file.path] = kept.includes(file.path) ? (sync?.files[file.path] ?? file.hash) : file.hash;
+  for (const file of fetched) hashes[file.path] = file.hash;
   await writeSync(dir, { project: ctx.projectKey, version: copy.version, baseCommitId: commitId ?? copy.baseCommitId, files: hashes });
 
   writeOutput({
@@ -82,7 +84,7 @@ export async function logicFunctionPull(argv: string[]): Promise<void> {
     behind: copy.behind,
     conflicts: copy.conflicts,
     syncFile: `${dir}/${SYNC_FILE}`,
-    ...(kept.length ? { note: "Files edited here and on the server were kept as they are here; push them, or pull with --force to take the server copy." } : {})
+    ...(kept.length ? { note: "These files differ here and on the server and were kept as they are here. Merge the server change into them by hand: the next push sends your copy over the server one. Pull with --force to take the server copy." } : {})
   }, flags);
 }
 
@@ -127,8 +129,8 @@ async function fetchFiles(ctx: FnContext, paths: string[], commitId: string | un
 }
 
 /**
- * A file edited here since the last pull is kept (unless --force or it already equals the server copy); a file the
- * last pull wrote that the server no longer has is removed when it was not edited here.
+ * A file edited here since the last pull, or made here and never pulled, is kept (unless --force or it already equals
+ * the server copy); a file the last pull wrote that the server no longer has is removed when it was not edited here.
  */
 function mergePulled(
   fetched: Array<{ path: string; content: string; hash: string }>,
@@ -139,7 +141,7 @@ function mergePulled(
   const pulled = sync?.files ?? {};
   const editedHere = (path: string) => {
     const mine = local.get(path);
-    return mine !== undefined && pulled[path] !== undefined && sha256(mine) !== pulled[path];
+    return mine !== undefined && (pulled[path] === undefined || sha256(mine) !== pulled[path]);
   };
   const kept: string[] = [];
   const overwrite: Array<{ path: string; content: string }> = [];
@@ -183,6 +185,7 @@ export async function logicFunctionPush(argv: string[]): Promise<void> {
     delete: plan.ops.filter((op) => op.op === "delete").map((op) => op.path),
     unchanged: plan.unchanged,
     onlyOnServer: plan.onlyOnServer,
+    deletedOnServer: plan.deletedOnServer,
     ignored,
     batches: batchOps(plan.ops).length,
     commit,
