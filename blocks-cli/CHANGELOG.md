@@ -104,6 +104,12 @@ published), because the `logic function` family is replaced.
 
 ## 0.12.0
 
+Behaviour changes to note before upgrading: `data validation save` now sends
+`evaluationVersion: 3` by default (pass `--evaluation-version 0` for the legacy
+behaviour), several IAM/MFA refusals now return documented failure codes
+instead of a raw `Blocks API 4xx` line, and `iam users access grant` refuses an
+empty parsed list. See **Changed** below.
+
 ### Added
 
 - **The seven newer validation types in `data validation save --type`:** `reference` (12),
