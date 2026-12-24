@@ -772,7 +772,7 @@ Rules that matter:
   `FN_CONFLICT` a file that changed on the server and locally since the last `pull` (`--force` overwrites). A folder
   that was never pulled (no `.blocks-sync.json`) may not overwrite server files: `FN_NO_SYNC_BASE` (pull into an empty
   folder first; `--force` overwrites and lists them). A file is
-  at most 512 KiB; the workspace at most 2000 files / 10 MiB. A failed batch names `applied` / `notApplied`; run
+  at most 512 KiB; the workspace at most 2000 files / 20 MiB. A failed batch names `applied` / `notApplied`; run
   `push` again. A commit that meets someone else's change merges; a conflict fails with `FN_MERGE_CONFLICT`
   (`conflicts <path>`, fix, push, commit).
 - **Deploy.** One deploy per project: `409 FN_DEPLOY_IN_PROGRESS` names the running one (`deploys wait|cancel <id>`).

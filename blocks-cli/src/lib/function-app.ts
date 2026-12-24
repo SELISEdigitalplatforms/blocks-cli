@@ -27,7 +27,7 @@ export const WORKSPACE_LIMITS = {
   maxOpsPerBatch: 200,
   maxBatchBytes: 2 * 1024 * 1024,
   maxFiles: 2000,
-  maxTotalBytes: 10 * 1024 * 1024,
+  maxTotalBytes: 20 * 1024 * 1024,
   maxPathLength: 200,
   maxFolderDepth: 3
 } as const;
@@ -57,7 +57,7 @@ const FIX_BY_CODE: Record<string, string> = {
   FN_BAD_REQUEST: "Fix the input named in the message and retry.",
   FN_CONFLICT: "The draft changed since it was read (another terminal or the console). Run `blocks logic function pull`, then push again.",
   FN_MERGE_CONFLICT: "Fix the conflict markers (`blocks logic function conflicts <path>`), push the fixed files, then commit again.",
-  FN_TOO_LARGE: "A file is at most 512 KiB and one push batch at most 2 MiB; a workspace holds at most 2000 files and 10 MiB.",
+  FN_TOO_LARGE: "A file is at most 512 KiB and one push batch at most 2 MiB; a workspace holds at most 2000 files and 20 MiB.",
   FN_RATE_LIMITED: "Too many calls. Wait a few seconds and retry.",
   FN_UNAVAILABLE: "The service could not answer now. Retry shortly; nothing was changed by this call.",
   FN_DEPLOY_IN_PROGRESS: "One deploy runs per project. Wait for it (`blocks logic function deploys wait <deployId>`) or cancel it (`blocks logic function deploys cancel <deployId>`).",
