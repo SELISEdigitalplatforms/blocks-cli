@@ -6,6 +6,16 @@ This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Versions before 0.2.0 were released without a changelog; their history is in the
 repository's git log.
 
+## Unreleased
+
+### Added
+
+- `data.files.completeUpload({ fileId, fileVersionId })` calls `POST /data/v4/files/complete-upload` and returns
+  `{ fileId, fileVersionId, verificationStatus, rejectionReason? }`. Call it after `uploadToUrl` when
+  `presignedUploadUrl` answered `uploadCompletionRequired: true`; the file is usable only when `verificationStatus`
+  is "Verified". New types: `BlocksFileCompleteUploadRequest`, `BlocksFileCompleteUploadResponse`,
+  `BlocksFileVerificationStatus`.
+
 ## 0.4.0
 
 ### Breaking
