@@ -6,7 +6,7 @@ This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Versions before 0.2.0 were released without a changelog; their history is in the
 repository's git log.
 
-## Unreleased
+## 0.5.0
 
 ### Added
 

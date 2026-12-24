@@ -100,6 +100,7 @@ Data:
 - `blocks.data.collection("Name").list/get/create/update/delete`
 - `blocks.data.graphql(...)`
 - `blocks.data.files.*` for file/storage helpers
+- Cloud upload: `files.presignedUploadUrl(...)`, then `files.uploadToUrl({ url, body, contentType })`; when the presign response says `uploadCompletionRequired`, call `files.completeUpload({ fileId, fileVersionId })` and use the file only when `verificationStatus` is "Verified" (until then it is quarantined)
 - `blocks.data.directories.*` for directory create/get/update/delete/move
 - `blocks.data.objects.*` for browse/search/trash/shared/restore/share/access/inheritance
 - `blocks.data.utilities.*` for runtime utility helpers
