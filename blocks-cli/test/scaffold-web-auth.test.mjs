@@ -238,7 +238,7 @@ test("scaffold package.json: picomatch ^4.0.7 is the only dependency change (H8,
   await rm(root, { force: true, recursive: true });
   assert.deepEqual(pkg.dependencies, {
     "@radix-ui/react-dropdown-menu": "^2.1.24",
-    "@seliseblocks/client": "^0.3.0",
+    "@seliseblocks/client": "^0.5.0",
     "@tanstack/react-query": "^5.101.4",
     clsx: "^2.1.1",
     "lucide-react": "^1.28.0",

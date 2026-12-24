@@ -1,9 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.13.1
 
-The version is set when this ships: the next unpublished minor (0.13.0; 0.12.0 is
-published), because the `logic function` family is replaced.
+### Changed
+
+- Function workspace total limit is 20 MiB (was 10 MiB): the local `maxTotalBytes`
+  check and the `FN_TOO_LARGE` hint match the server.
+- New web apps (`blocks create`) depend on `@seliseblocks/client` `^0.5.0`, which adds
+  `data.files.completeUpload` (was `^0.3.0`).
+
+## 0.13.0
+
+The `logic function` family is replaced (breaking).
 
 ### Breaking
 
