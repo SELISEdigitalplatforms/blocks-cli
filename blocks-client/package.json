@@ -1,6 +1,6 @@
 {
   "name": "@seliseblocks/client",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Framework-neutral TypeScript client SDK for SELISE Blocks frontend applications.",
   "license": "MIT",
   "type": "module",
