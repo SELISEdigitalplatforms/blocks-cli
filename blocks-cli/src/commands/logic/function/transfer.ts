@@ -7,7 +7,7 @@ import { exportSummary, exportZip, type FnContext, importApply, importPreview, p
 import { writeOutput } from "../../../lib/output.js";
 import { parseCommand, selectedProject } from "../../../lib/workspace.js";
 
-/** Largest zip the CLI uploads (the server checks its own limits; a workspace holds at most 10 MiB). */
+/** Largest zip the CLI uploads (the server checks its own limits; a workspace holds at most 20 MiB). */
 const MAX_ZIP_BYTES = 20 * 1024 * 1024;
 
 async function context(flags: Record<string, string | boolean>): Promise<FnContext> {

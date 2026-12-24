@@ -203,6 +203,15 @@ await blocks.data.files.uploadToUrl({
   contentType: file.type
 });
 
+// Only when Storage asks for it (uploadCompletionRequired: true).
+if (upload.uploadCompletionRequired) {
+  const done = await blocks.data.files.completeUpload({
+    fileId: upload.fileId,
+    fileVersionId: upload.fileVersionId
+  });
+  if (done.verificationStatus !== "Verified") throw new Error(done.rejectionReason ?? "File failed verification");
+}
+
 const items = await blocks.data.objects.list({
   parentDirectoryId: "root",
   limit: 20

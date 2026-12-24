@@ -107,6 +107,11 @@ export type {
   BlocksUploadToUrlRequest
 } from "./data/types.js";
 export type {
+  BlocksFileCompleteUploadRequest,
+  BlocksFileCompleteUploadResponse,
+  BlocksFileVerificationStatus
+} from "./data/types.js";
+export type {
   BlocksLocalizationDictionary,
   BlocksLocalizationKey,
   BlocksLocalizationKeyResource,

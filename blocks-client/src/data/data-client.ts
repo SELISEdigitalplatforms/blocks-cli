@@ -17,6 +17,8 @@ import {
   BlocksFileVersionsRequest,
   BlocksDataSchema,
   BlocksFileListRequest,
+  BlocksFileCompleteUploadRequest,
+  BlocksFileCompleteUploadResponse,
   BlocksFileUpdateAdditionalInfoRequest,
   BlocksFileUploadRequest,
   BlocksGraphqlRequest,
@@ -153,6 +155,15 @@ export class BlocksDataClient {
         method: "PUT"
       });
     },
+
+    /**
+     * What: tells Storage the upload to the pre-signed URL finished, and returns the file's verification status.
+     * Why: when `presignedUploadUrl` answers `uploadCompletionRequired: true`, the file is not usable until this is called.
+     * How: after `uploadToUrl` succeeds, pass the `fileId` and `fileVersionId` from `presignedUploadUrl`; use the file only when `verificationStatus` is "Verified".
+     */
+    completeUpload: (request: BlocksFileCompleteUploadRequest): Promise<BlocksFileCompleteUploadResponse> => this.http.request(`${DATA_API}/files/complete-upload`, {
+      body: request
+    }),
 
     /**
      * What: creates a file/version and uploads its bytes to local storage.

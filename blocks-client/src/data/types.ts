@@ -137,6 +137,22 @@ export type BlocksLocalStorageUploadRequest = Record<string, unknown> & {
   tags?: string | string[];
 };
 
+export type BlocksFileCompleteUploadRequest = {
+  fileId: string;
+  fileVersionId: string;
+};
+
+export type BlocksFileVerificationStatus = "Unverified" | "Quarantined" | "Verified" | "Rejected";
+
+export type BlocksFileCompleteUploadResponse = {
+  errors?: unknown;
+  fileId: string;
+  fileVersionId: string;
+  isSuccess: boolean;
+  rejectionReason?: string | null;
+  verificationStatus: BlocksFileVerificationStatus;
+};
+
 export type BlocksUploadToUrlRequest = {
   body: Blob | ArrayBuffer | ArrayBufferView | ReadableStream;
   contentType?: string;

@@ -325,6 +325,27 @@ test("data exposes schema info and current storage helper endpoints", async () =
   });
 });
 
+test("files.completeUpload posts the file and version ids to Storage", async () => {
+  const calls = [];
+  const blocks = createBlocksClient({
+    apiUrl: "https://api.seliseblocks.com",
+    fetch: async (url, init) => {
+      calls.push({ url, init });
+      return jsonResponse({ fileId: "file-1", fileVersionId: "v-1", isSuccess: true, verificationStatus: "Verified" });
+    },
+    xBlocksKey: "tenant-1"
+  });
+
+  const result = await blocks.data.files.completeUpload({ fileId: "file-1", fileVersionId: "v-1" });
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://api.seliseblocks.com/data/v4/files/complete-upload");
+  assert.equal(calls[0].init.method, "POST");
+  assert.equal(Object.fromEntries(calls[0].init.headers)["x-blocks-key"], "tenant-1");
+  assert.deepEqual(JSON.parse(calls[0].init.body), { fileId: "file-1", fileVersionId: "v-1" });
+  assert.equal(result.verificationStatus, "Verified");
+});
+
 test("storage object-tree helpers cover file, directory, trash, and access operations", async () => {
   const calls = [];
   const blocks = createBlocksClient({
