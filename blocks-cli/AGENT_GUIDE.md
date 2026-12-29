@@ -617,6 +617,34 @@ Use Localization gateway v4 paths without `/api`: `/localization/v4/Module/Gets`
 
 Same rules as everywhere else: `--dry-run` before any mutating command, then `--yes` only after explicit approval; rich payloads accept `--body '<json>'`/`--file <path.json>` on top of the documented convenience flags. `localization config save-webhook`'s `--secret` is redacted in `--dry-run` output only - treat the live response as a secret.
 
+## Agents
+
+AI agents and their knowledge, project-scoped via `/agents/v4/*` (blocks-agents). Create, set up, test, publish:
+
+```bash
+blocks agents create --name "Support" --description "Answers product questions" --yes --json   # item_id = agent id
+blocks agents models list --search gpt --json
+blocks agents kb folders create --name Handbook --description "Product handbook" --yes --json
+blocks agents kb add-text --folder <folderId> --text-file ./handbook.md --yes --json
+blocks agents configure <agentId> --model <modelId> --prompt-file ./prompt.md --folders <folderId> --dry-run --json
+blocks agents configure <agentId> --model <modelId> --prompt-file ./prompt.md --folders <folderId> --yes --json
+blocks agents soul set <agentId> --content-file ./soul.md --yes --json
+blocks agents kb test <agentId> --query "refund period" --json
+blocks agents ask <agentId> "How long do I have to return an item?" --temporary --yes --json
+blocks agents publish <agentId> --yes --json
+```
+
+- **`configure` keeps what you leave out**, but a list flag (`--folders`, `--tools`, `--skills`, `--subagents`) replaces the whole list. Read the current one with `agents get`, pass the complete set, and use `none` to empty it. Attaching items also switches the feature on.
+- **Two texts shape an agent.** The prompt (`configure --prompt-file`) says what to do; the soul (`soul set`) says who it is and how it sounds. Both are replaced whole.
+- **`--model` resets temperature and max tokens** to the new model's defaults unless you pass them in the same command.
+- **Knowledge is processed in the background.** An `add-*` command returns before the item is searchable; check `agents kb list --folder <id>`, then `agents kb test`.
+- **`ask`, `kb test` and the `kb add-*`/content updates spend the project's AI credits**, and in `ask` the agent may really use its tools. A 402 means the balance or plan limit is reached: tell the user, don't retry.
+- **`ask` runs the saved configuration**, published or not. If an answer ignores the knowledge, run `agents kb test` first: when that finds the text, the model chose not to search, so say in the prompt when to use the knowledge base.
+- **`disable` is not an off switch for `ask`**: a disabled agent still answers there.
+- `finishReason` other than `completed` is not an answer: `approval_pending` and `auth_pending` wait for a person in the portal. After `agent_answer_incomplete`, don't ask again blindly, because the turn may still be running.
+- `delete` can be undone with `restore` for 10 minutes only. A folder in use cannot be deleted; `agents kb folders agents <folderId>` names the agents using it.
+- Not in the CLI: file uploads into knowledge, creating tools and MCP servers, agent skills, custom model keys, the chat widget, channels, schedules. These are set up in the portal.
+
 ## Mail
 
 Project-scoped SMTP/inbound mail configuration, templates, and mailbox reads via `/os/v4/Mail/*`:

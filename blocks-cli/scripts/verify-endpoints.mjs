@@ -62,6 +62,17 @@ const PATH_CONSTANTS = {
 // `api.get('/manage/...')` / `app.post(...)` calls in packages/service/src/api.
 export const FUNCTION_SERVICE = { repo: "blocks-functions", routesDir: "packages/service/src/api", prefix: "/api/fn" };
 
+// blocks-agents is FastAPI: these files mount each route module under a prefix, and the gateway serves them at
+// `/agents/v4/<prefix>/<route>` (its own `/api` base is not part of the gateway path).
+export const AGENTS_SERVICE = {
+  repo: "blocks-agents",
+  mounts: [
+    { file: "server/app/api/main.py", routesDir: "server/app/api/routes" },
+    { file: "server/agent/api/router.py", routesDir: "server/agent/api/routes" }
+  ],
+  prefix: "/agents/v4"
+};
+
 // Server-side folders that never hold live controllers: test projects and the history of the merge.
 const NOT_SERVED_DIRS = ["tests", "Tests", "import"];
 
@@ -230,6 +241,28 @@ export function collectFunctionServiceRoutes(repoDir, routesDir = FUNCTION_SERVI
   return routes;
 }
 
+/**
+ * Route+verb pairs of blocks-agents, or null when it is not checked out. Reads `include_router(<module>.router,
+ * prefix="...")` and each module's own `@router.<verb>("...")`. Routers a module nests or imports under another name
+ * are not followed: a CLI call to one of those is reported as a mismatch, never passed unchecked.
+ */
+export function collectAgentsRoutes(repoDir, mounts = AGENTS_SERVICE.mounts) {
+  if (!mounts.every(({ file }) => existsSync(join(repoDir, file)))) return null;
+  const routes = [];
+  for (const { file, routesDir } of mounts) {
+    const source = readFileSync(join(repoDir, file), "utf8");
+    for (const [, module, router, prefix] of source.matchAll(/^[^#\n]*include_router\(\s*(\w+)\.(\w+),\s*prefix="([^"]*)"/gm)) {
+      const modulePath = join(repoDir, routesDir, `${module}.py`);
+      if (!existsSync(modulePath)) continue;
+      const declared = readFileSync(modulePath, "utf8").matchAll(new RegExp(`^@${router}\\.(get|post|put|delete|patch)\\(\\s*["']([^"']*)["']`, "gm"));
+      for (const [, verb, template] of declared) {
+        routes.push({ verb: verb.toUpperCase(), segments: `${prefix}${template}`.split("/").filter(Boolean) });
+      }
+    }
+  }
+  return routes;
+}
+
 /** Server routes per gateway service, the Function service routes, and the repos that are not checked out. */
 function collectAllRoutes(servicesRoot, calls) {
   const serverRoutes = {};
@@ -239,6 +272,10 @@ function collectAllRoutes(servicesRoot, calls) {
     if (routes === null) missingRepos.add(repo);
     else serverRoutes[service] = routes;
   }
+  const agentsRoutes = collectAgentsRoutes(join(servicesRoot, AGENTS_SERVICE.repo));
+  if (agentsRoutes) serverRoutes.agents = agentsRoutes;
+  // Named as missing only when some call needs it, as for the Function service below.
+  else if (calls.some(([key]) => key.split(" ")[1].startsWith(`${AGENTS_SERVICE.prefix}/`))) missingRepos.add(AGENTS_SERVICE.repo);
   const fnRoutes = collectFunctionServiceRoutes(join(servicesRoot, FUNCTION_SERVICE.repo));
   // Named as missing only when some call needs it, so a CLI without function calls reports as before.
   if (fnRoutes === null && calls.some(([key]) => key.split(" ")[1].startsWith(`${FUNCTION_SERVICE.prefix}/manage/`))) {

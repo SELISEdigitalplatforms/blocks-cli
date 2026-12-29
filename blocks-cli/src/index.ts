@@ -1,3 +1,9 @@
+import { agentsArchive, agentsCreate, agentsDelete, agentsDisable, agentsEnable, agentsGet, agentsList, agentsPublish, agentsRestore, agentsUnarchive, agentsUpdate } from "./commands/agents/agent.js";
+import { agentsAsk } from "./commands/agents/ask.js";
+import { agentsGuardrailsList, agentsModelsList } from "./commands/agents/catalog.js";
+import { agentsConfigure } from "./commands/agents/configure.js";
+import { agentsKbAddLink, agentsKbAddQa, agentsKbAddText, agentsKbDelete, agentsKbFoldersAgents, agentsKbFoldersCreate, agentsKbFoldersDelete, agentsKbFoldersList, agentsKbFoldersUpdate, agentsKbList, agentsKbTest, agentsKbUpdate } from "./commands/agents/kb.js";
+import { agentsSoulClear, agentsSoulGet, agentsSoulSet } from "./commands/agents/soul.js";
 import { authRefresh } from "./commands/auth/refresh.js";
 import { authRemove } from "./commands/auth/remove.js";
 import { authStatus } from "./commands/auth/status.js";
@@ -317,6 +323,36 @@ type CommandHandler = (args: string[]) => Promise<void>;
 // the canonical colon-joined form; the deepest is 4 segments
 // (e.g. iam:users:access:grant).
 const commands: Partial<Record<string, CommandHandler>> = {
+  "agents:list": agentsList,
+  "agents:get": agentsGet,
+  "agents:create": agentsCreate,
+  "agents:update": agentsUpdate,
+  "agents:configure": agentsConfigure,
+  "agents:enable": agentsEnable,
+  "agents:disable": agentsDisable,
+  "agents:archive": agentsArchive,
+  "agents:unarchive": agentsUnarchive,
+  "agents:publish": agentsPublish,
+  "agents:delete": agentsDelete,
+  "agents:restore": agentsRestore,
+  "agents:ask": agentsAsk,
+  "agents:soul:get": agentsSoulGet,
+  "agents:soul:set": agentsSoulSet,
+  "agents:soul:clear": agentsSoulClear,
+  "agents:models:list": agentsModelsList,
+  "agents:guardrails:list": agentsGuardrailsList,
+  "agents:kb:folders:list": agentsKbFoldersList,
+  "agents:kb:folders:create": agentsKbFoldersCreate,
+  "agents:kb:folders:update": agentsKbFoldersUpdate,
+  "agents:kb:folders:delete": agentsKbFoldersDelete,
+  "agents:kb:folders:agents": agentsKbFoldersAgents,
+  "agents:kb:list": agentsKbList,
+  "agents:kb:add-text": agentsKbAddText,
+  "agents:kb:add-link": agentsKbAddLink,
+  "agents:kb:add-qa": agentsKbAddQa,
+  "agents:kb:update": agentsKbUpdate,
+  "agents:kb:delete": agentsKbDelete,
+  "agents:kb:test": agentsKbTest,
   "auth:status": authStatus,
   "auth:refresh": authRefresh,
   "doctor": doctor,
@@ -1111,6 +1147,69 @@ MFA (/iam/v4/mfa*, project-scoped: requires a selected project, impersonated pro
     Returns { remaining: <count> } only -- the codes themselves are shown once, at generate.
   blocks mfa backup-codes generate [--dry-run] [--yes] [--json]
   blocks mfa backup-codes use <userId> <code> [--json]
+
+Agents (/agents/v4/* — project-scoped: requires a selected project, impersonated project token only):
+  blocks agents list [--search <s>] [--tags a,b] [--disabled] [--archived]
+                     [--page <n>] [--page-size <1-100>] [--json]
+  blocks agents get <agent-id> [--json]
+
+  blocks agents create --name <n> [--description <d>] [--visibility public|private]
+                       [--generate-avatar] [--body|--file] [--dry-run] [--yes] [--json]
+  blocks agents update <agent-id> [--name <n>] [--description <d>] [--tags a,b|none]
+                       [--visibility public|private] [--body|--file] [--dry-run] [--yes] [--json]
+    Name, description, tags and visibility. Fields left out are kept.
+
+  blocks agents configure <agent-id> [--model <model-id>] [--prompt <s>|--prompt-file <path>]
+                          [--temperature <0-2>] [--max-tokens <n>]
+                          [--folders a,b|none] [--tools a,b|none] [--skills a,b|none]
+                          [--subagents a,b|none] [--top-k <n>] [--score-threshold <0-1>]
+                          [--response-type text|json] [--response-schema-file <path.json>]
+                          [--enable-<feature>[=false]] [--body|--file] [--dry-run] [--yes] [--json]
+    Everything the agent runs with. Settings left out are kept; a list flag replaces
+    the whole list. Features: rag, tools, skills, subagents, web-tools, guardrails,
+    memory, sandbox, suggestions.
+
+  blocks agents soul get <agent-id> [--json]
+  blocks agents soul set <agent-id> (--content-file <path.md>|--content <s>)
+                         [--expected-revision <n>] [--dry-run] [--yes] [--json]
+  blocks agents soul clear <agent-id> [--expected-revision <n>] [--dry-run] [--yes] [--json]
+    Who the agent is, how it sounds and what it values (at most 8000 characters).
+
+  blocks agents enable|disable|archive|unarchive <agent-id> [--dry-run] [--yes] [--json]
+  blocks agents publish <agent-id> [--dry-run] [--yes] [--json]
+  blocks agents delete <agent-id> [--dry-run] [--yes] [--json]
+  blocks agents restore <agent-id> [--dry-run] [--yes] [--json]
+    A deleted agent can be restored for 10 minutes; then it is gone.
+
+  blocks agents ask <agent-id> "<question>" [--question-file <path>] [--temporary]
+                    [--dry-run] [--yes] [--json]
+  blocks agents ask --conversation-id <id> "<question>" [--dry-run] [--yes] [--json]
+    One turn, answered when complete. Spends AI credits, and the agent may use its tools.
+
+  blocks agents models list [--search <s>] [--tag <t>] [--all-types] [--json]
+  blocks agents guardrails list [--json]
+
+  blocks agents kb folders list [--search <s>] [--page <n>] [--page-size <1-100>] [--json]
+  blocks agents kb folders create --name <n> --description <d> [--visibility public|private]
+                                  [--body|--file] [--dry-run] [--yes] [--json]
+  blocks agents kb folders update <folder-id> [--name <n>] [--description <d>]
+                                  [--visibility public|private] [--dry-run] [--yes] [--json]
+  blocks agents kb folders agents <folder-id> [--json]
+  blocks agents kb folders delete <folder-id> [--dry-run] [--yes] [--json]
+    Refused while an agent uses the folder.
+
+  blocks agents kb list --folder <id> [--type file|link|qa|text] [--search <s>]
+                        [--page <n>] [--page-size <1-100>] [--json]
+  blocks agents kb add-text --folder <id> (--text-file <path>|--text <s>) [--dry-run] [--yes] [--json]
+  blocks agents kb add-link --folder <id> --link <url> [--recursive] [--dry-run] [--yes] [--json]
+  blocks agents kb add-qa --folder <id> --question <q> --answer <a> [--dry-run] [--yes] [--json]
+  blocks agents kb update <kb-id> --type <type> [--content <s>|--content-file <path>]
+                          [--question <q>] [--visibility public|private] [--dry-run] [--yes] [--json]
+  blocks agents kb delete <kb-id> [--dry-run] [--yes] [--json]
+    Items are processed in the background: the add commands return before they are searchable.
+
+  blocks agents kb test <agent-id> --query <q> [--top-k <n>] [--score-threshold <0-1>] [--json]
+    What the agent would find in its folders. Spends AI credits.
 
 Mail (/os/v4/Mail/* — project-scoped: requires a selected project, impersonated project token only):
   blocks mail config list [--organization-id <id|default>] [--json]
