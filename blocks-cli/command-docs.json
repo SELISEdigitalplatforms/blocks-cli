@@ -1459,5 +1459,142 @@
   "logic function rules": {
     "summary": "Show the build and runtime rule values (names, limits, triggers).",
     "details": "GETs /api/fn/manage/rules. Read-only."
+  },
+  "agents list": {
+    "summary": "List the AI agents of the selected project.",
+    "details": "Filter with --search, --tags, --disabled and --archived; page with --page (1-based) and --page-size (1-100, default 20)."
+  },
+  "agents get": {
+    "summary": "Read one agent with its full configuration.",
+    "positional": "<agent-id>"
+  },
+  "agents create": {
+    "summary": "Create an AI agent.",
+    "details": "Needs --name (3-100 characters). It starts on the platform default model with a generic prompt: set it up with `agents configure` and `agents soul set`. No avatar is generated unless --generate-avatar is passed. Needs the blocks-agents::agents::create permission. Returns item_id, the agent id. Mutating."
+  },
+  "agents update": {
+    "summary": "Update an agent's name, description, tags or visibility.",
+    "positional": "<agent-id>",
+    "details": "Reads the agent first and carries name, tags and description, because the server erases an omitted one. --tags none removes all tags. Only the owner can change --visibility. Mutating."
+  },
+  "agents configure": {
+    "summary": "Set the model, prompt, knowledge, tools, skills, subagents and response format of an agent.",
+    "positional": "<agent-id>",
+    "details": "Settings left out are kept: nested settings (model, retrieval, memory, sandbox) are read and merged first. --folders/--tools/--skills/--subagents replace the whole list and switch the feature on; pass none to empty a list. --model takes an id from `agents models list` and resets temperature and max tokens to that model's defaults unless given. --body/--file takes the raw snake_case payload (e.g. guardrails). --dry-run reads the agent and prints the merged request. Mutating."
+  },
+  "agents enable": {
+    "summary": "Enable a disabled agent.",
+    "positional": "<agent-id>",
+    "details": "Mutating."
+  },
+  "agents disable": {
+    "summary": "Disable an agent without deleting it.",
+    "positional": "<agent-id>",
+    "details": "Marks the agent disabled; it does not block it: `agents ask` still gets an answer from a disabled agent. Mutating."
+  },
+  "agents archive": {
+    "summary": "Archive an agent.",
+    "positional": "<agent-id>",
+    "details": "Mutating."
+  },
+  "agents unarchive": {
+    "summary": "Bring an archived agent back.",
+    "positional": "<agent-id>",
+    "details": "Mutating."
+  },
+  "agents publish": {
+    "summary": "Publish an agent's current configuration as a new version.",
+    "positional": "<agent-id>",
+    "details": "Only its creator or a platform admin can publish. The server's route is a GET that writes, so --dry-run and --yes apply. Mutating."
+  },
+  "agents delete": {
+    "summary": "Delete an agent for every user.",
+    "positional": "<agent-id>",
+    "details": "It can be brought back with `agents restore` for 10 minutes, then it is purged. Refused while the agent is a subagent of another one. Mutating."
+  },
+  "agents restore": {
+    "summary": "Undo an agent delete within 10 minutes of it.",
+    "positional": "<agent-id>",
+    "details": "Mutating."
+  },
+  "agents ask": {
+    "summary": "Ask an agent one question and print its complete answer.",
+    "positional": "<agent-id> <question>",
+    "details": "Runs the saved configuration; publishing first is not needed. Returns content, conversationId and finishReason (completed, cancelled, or why the turn paused, e.g. approval_pending). Continue with --conversation-id <id> \"<question>\" and no agent id. --temporary makes the new conversation expire. Spends AI credits and the agent may use its tools, so it needs --yes. On agent_answer_incomplete do not blindly ask again. Mutating."
+  },
+  "agents soul get": {
+    "summary": "Read an agent's soul: its identity, voice and values.",
+    "positional": "<agent-id>",
+    "details": "source says whether it is the agent's own or the platform default."
+  },
+  "agents soul set": {
+    "summary": "Replace an agent's soul.",
+    "positional": "<agent-id>",
+    "details": "The full text, at most 8000 characters, from --content-file or --content. Saved only if the soul is still at the revision that was read (or --expected-revision); otherwise the server answers 409. Mutating."
+  },
+  "agents soul clear": {
+    "summary": "Remove an agent's own soul, back to the platform default.",
+    "positional": "<agent-id>",
+    "details": "Mutating."
+  },
+  "agents models list": {
+    "summary": "List the models an agent or a knowledge folder can use.",
+    "details": "Chat and embedding models; --all-types adds image, speech and rerank. Filter with --search and --tag. Use a chat model's id with `agents configure --model`."
+  },
+  "agents guardrails list": {
+    "summary": "List the guardrails an agent can use, with their parameters.",
+    "details": "Set them with `agents configure --file`, as the guardrails object of the payload."
+  },
+  "agents kb folders list": {
+    "summary": "List the knowledge folders of the selected project."
+  },
+  "agents kb folders create": {
+    "summary": "Create a knowledge folder.",
+    "details": "Needs --name and --description. Uses the default embedding model; pass embedding_model_config with --body/--file for another. Attach it with `agents configure --folders`. Mutating."
+  },
+  "agents kb folders update": {
+    "summary": "Update a knowledge folder.",
+    "positional": "<folder-id>",
+    "details": "Fields left out are kept. Changing --visibility also changes the items in the folder. Mutating."
+  },
+  "agents kb folders delete": {
+    "summary": "Delete a knowledge folder and the knowledge in it.",
+    "positional": "<folder-id>",
+    "details": "Refused while the folder is attached to an agent. Not undoable. Mutating."
+  },
+  "agents kb folders agents": {
+    "summary": "List the agents a knowledge folder is attached to.",
+    "positional": "<folder-id>"
+  },
+  "agents kb list": {
+    "summary": "List the knowledge items in a folder.",
+    "details": "Needs --folder. Filter with --type file|link|qa|text and --search."
+  },
+  "agents kb add-text": {
+    "summary": "Add a text to a knowledge folder.",
+    "details": "100 to 10000 characters from --text-file or --text. Processed in the background. Spends AI credits. Mutating."
+  },
+  "agents kb add-link": {
+    "summary": "Add a web page to a knowledge folder.",
+    "details": "--recursive also follows its links. Processed in the background; the answer has no kb_id, so find the item with `agents kb list`. Spends AI credits. Mutating."
+  },
+  "agents kb add-qa": {
+    "summary": "Add a question and its answer to a knowledge folder.",
+    "details": "Processed in the background. Spends AI credits. Mutating."
+  },
+  "agents kb update": {
+    "summary": "Replace the content or visibility of a knowledge item.",
+    "positional": "<kb-id>",
+    "details": "--type must be the item's own type (see `agents kb list`). A qa item needs --question and --content (the answer) together. New content is processed again in the background. Spends AI credits. Mutating."
+  },
+  "agents kb delete": {
+    "summary": "Delete a knowledge item.",
+    "positional": "<kb-id>",
+    "details": "Not undoable. Mutating."
+  },
+  "agents kb test": {
+    "summary": "Search an agent's knowledge folders as the agent would.",
+    "positional": "<agent-id>",
+    "details": "Needs --query and an agent with at least one folder attached. Changes nothing, but spends AI credits."
   }
 }

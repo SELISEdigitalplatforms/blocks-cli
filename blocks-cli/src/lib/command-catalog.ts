@@ -18,6 +18,433 @@ export type CommandEntry = {
 
 export const commandCatalog: readonly CommandEntry[] = [
   {
+    "name": "agents archive",
+    "family": "agents",
+    "summary": "Archive an agent.",
+    "positional": "<agent-id>",
+    "details": "Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "id"
+    ]
+  },
+  {
+    "name": "agents ask",
+    "family": "agents",
+    "summary": "Ask an agent one question and print its complete answer.",
+    "positional": "<agent-id> <question>",
+    "details": "Runs the saved configuration; publishing first is not needed. Returns content, conversationId and finishReason (completed, cancelled, or why the turn paused, e.g. approval_pending). Continue with --conversation-id <id> \"<question>\" and no agent id. --temporary makes the new conversation expire. Spends AI credits and the agent may use its tools, so it needs --yes. On agent_answer_incomplete do not blindly ask again. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "conversation-id",
+      "id",
+      "question",
+      "question-file",
+      "temporary"
+    ]
+  },
+  {
+    "name": "agents configure",
+    "family": "agents",
+    "summary": "Set the model, prompt, knowledge, tools, skills, subagents and response format of an agent.",
+    "positional": "<agent-id>",
+    "details": "Settings left out are kept: nested settings (model, retrieval, memory, sandbox) are read and merged first. --folders/--tools/--skills/--subagents replace the whole list and switch the feature on; pass none to empty a list. --model takes an id from `agents models list` and resets temperature and max tokens to that model's defaults unless given. --body/--file takes the raw snake_case payload (e.g. guardrails). --dry-run reads the agent and prints the merged request. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "body",
+      "enable-guardrails",
+      "enable-memory",
+      "enable-rag",
+      "enable-sandbox",
+      "enable-skills",
+      "enable-subagents",
+      "enable-suggestions",
+      "enable-tools",
+      "enable-web-tools",
+      "file",
+      "folders",
+      "id",
+      "max-tokens",
+      "model",
+      "prompt",
+      "prompt-file",
+      "response-schema-file",
+      "response-type",
+      "score-threshold",
+      "skills",
+      "subagents",
+      "temperature",
+      "tools",
+      "top-k"
+    ]
+  },
+  {
+    "name": "agents create",
+    "family": "agents",
+    "summary": "Create an AI agent.",
+    "details": "Needs --name (3-100 characters). It starts on the platform default model with a generic prompt: set it up with `agents configure` and `agents soul set`. No avatar is generated unless --generate-avatar is passed. Needs the blocks-agents::agents::create permission. Returns item_id, the agent id. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "body",
+      "description",
+      "file",
+      "generate-avatar",
+      "name",
+      "visibility"
+    ]
+  },
+  {
+    "name": "agents delete",
+    "family": "agents",
+    "summary": "Delete an agent for every user.",
+    "positional": "<agent-id>",
+    "details": "It can be brought back with `agents restore` for 10 minutes, then it is purged. Refused while the agent is a subagent of another one. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "id"
+    ]
+  },
+  {
+    "name": "agents disable",
+    "family": "agents",
+    "summary": "Disable an agent without deleting it.",
+    "positional": "<agent-id>",
+    "details": "Marks the agent disabled; it does not block it: `agents ask` still gets an answer from a disabled agent. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "id"
+    ]
+  },
+  {
+    "name": "agents enable",
+    "family": "agents",
+    "summary": "Enable a disabled agent.",
+    "positional": "<agent-id>",
+    "details": "Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "id"
+    ]
+  },
+  {
+    "name": "agents get",
+    "family": "agents",
+    "summary": "Read one agent with its full configuration.",
+    "positional": "<agent-id>",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "id"
+    ]
+  },
+  {
+    "name": "agents guardrails list",
+    "family": "agents",
+    "summary": "List the guardrails an agent can use, with their parameters.",
+    "details": "Set them with `agents configure --file`, as the guardrails object of the payload.",
+    "scope": "project",
+    "mutating": false,
+    "flags": []
+  },
+  {
+    "name": "agents kb add-link",
+    "family": "agents",
+    "summary": "Add a web page to a knowledge folder.",
+    "details": "--recursive also follows its links. Processed in the background; the answer has no kb_id, so find the item with `agents kb list`. Spends AI credits. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "folder",
+      "link",
+      "recursive",
+      "visibility"
+    ]
+  },
+  {
+    "name": "agents kb add-qa",
+    "family": "agents",
+    "summary": "Add a question and its answer to a knowledge folder.",
+    "details": "Processed in the background. Spends AI credits. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "answer",
+      "folder",
+      "question",
+      "visibility"
+    ]
+  },
+  {
+    "name": "agents kb add-text",
+    "family": "agents",
+    "summary": "Add a text to a knowledge folder.",
+    "details": "100 to 10000 characters from --text-file or --text. Processed in the background. Spends AI credits. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "folder",
+      "text",
+      "text-file",
+      "visibility"
+    ]
+  },
+  {
+    "name": "agents kb delete",
+    "family": "agents",
+    "summary": "Delete a knowledge item.",
+    "positional": "<kb-id>",
+    "details": "Not undoable. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "id"
+    ]
+  },
+  {
+    "name": "agents kb folders agents",
+    "family": "agents",
+    "summary": "List the agents a knowledge folder is attached to.",
+    "positional": "<folder-id>",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "id"
+    ]
+  },
+  {
+    "name": "agents kb folders create",
+    "family": "agents",
+    "summary": "Create a knowledge folder.",
+    "details": "Needs --name and --description. Uses the default embedding model; pass embedding_model_config with --body/--file for another. Attach it with `agents configure --folders`. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "body",
+      "description",
+      "file",
+      "name",
+      "visibility"
+    ]
+  },
+  {
+    "name": "agents kb folders delete",
+    "family": "agents",
+    "summary": "Delete a knowledge folder and the knowledge in it.",
+    "positional": "<folder-id>",
+    "details": "Refused while the folder is attached to an agent. Not undoable. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "id"
+    ]
+  },
+  {
+    "name": "agents kb folders list",
+    "family": "agents",
+    "summary": "List the knowledge folders of the selected project.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "page",
+      "page-size",
+      "search"
+    ]
+  },
+  {
+    "name": "agents kb folders update",
+    "family": "agents",
+    "summary": "Update a knowledge folder.",
+    "positional": "<folder-id>",
+    "details": "Fields left out are kept. Changing --visibility also changes the items in the folder. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "body",
+      "description",
+      "file",
+      "id",
+      "name",
+      "visibility"
+    ]
+  },
+  {
+    "name": "agents kb list",
+    "family": "agents",
+    "summary": "List the knowledge items in a folder.",
+    "details": "Needs --folder. Filter with --type file|link|qa|text and --search.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "folder",
+      "page",
+      "page-size",
+      "search",
+      "type"
+    ]
+  },
+  {
+    "name": "agents kb test",
+    "family": "agents",
+    "summary": "Search an agent's knowledge folders as the agent would.",
+    "positional": "<agent-id>",
+    "details": "Needs --query and an agent with at least one folder attached. Changes nothing, but spends AI credits.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "id",
+      "query",
+      "score-threshold",
+      "top-k"
+    ]
+  },
+  {
+    "name": "agents kb update",
+    "family": "agents",
+    "summary": "Replace the content or visibility of a knowledge item.",
+    "positional": "<kb-id>",
+    "details": "--type must be the item's own type (see `agents kb list`). A qa item needs --question and --content (the answer) together. New content is processed again in the background. Spends AI credits. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "content",
+      "content-file",
+      "id",
+      "question",
+      "type",
+      "visibility"
+    ]
+  },
+  {
+    "name": "agents list",
+    "family": "agents",
+    "summary": "List the AI agents of the selected project.",
+    "details": "Filter with --search, --tags, --disabled and --archived; page with --page (1-based) and --page-size (1-100, default 20).",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "archived",
+      "disabled",
+      "page",
+      "page-size",
+      "search",
+      "tags"
+    ]
+  },
+  {
+    "name": "agents models list",
+    "family": "agents",
+    "summary": "List the models an agent or a knowledge folder can use.",
+    "details": "Chat and embedding models; --all-types adds image, speech and rerank. Filter with --search and --tag. Use a chat model's id with `agents configure --model`.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "all-types",
+      "search",
+      "tag"
+    ]
+  },
+  {
+    "name": "agents publish",
+    "family": "agents",
+    "summary": "Publish an agent's current configuration as a new version.",
+    "positional": "<agent-id>",
+    "details": "Only its creator or a platform admin can publish. The server's route is a GET that writes, so --dry-run and --yes apply. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "id"
+    ]
+  },
+  {
+    "name": "agents restore",
+    "family": "agents",
+    "summary": "Undo an agent delete within 10 minutes of it.",
+    "positional": "<agent-id>",
+    "details": "Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "id"
+    ]
+  },
+  {
+    "name": "agents soul clear",
+    "family": "agents",
+    "summary": "Remove an agent's own soul, back to the platform default.",
+    "positional": "<agent-id>",
+    "details": "Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "expected-revision",
+      "id"
+    ]
+  },
+  {
+    "name": "agents soul get",
+    "family": "agents",
+    "summary": "Read an agent's soul: its identity, voice and values.",
+    "positional": "<agent-id>",
+    "details": "source says whether it is the agent's own or the platform default.",
+    "scope": "project",
+    "mutating": false,
+    "flags": [
+      "id"
+    ]
+  },
+  {
+    "name": "agents soul set",
+    "family": "agents",
+    "summary": "Replace an agent's soul.",
+    "positional": "<agent-id>",
+    "details": "The full text, at most 8000 characters, from --content-file or --content. Saved only if the soul is still at the revision that was read (or --expected-revision); otherwise the server answers 409. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "content",
+      "content-file",
+      "expected-revision",
+      "id"
+    ]
+  },
+  {
+    "name": "agents unarchive",
+    "family": "agents",
+    "summary": "Bring an archived agent back.",
+    "positional": "<agent-id>",
+    "details": "Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "id"
+    ]
+  },
+  {
+    "name": "agents update",
+    "family": "agents",
+    "summary": "Update an agent's name, description, tags or visibility.",
+    "positional": "<agent-id>",
+    "details": "Reads the agent first and carries name, tags and description, because the server erases an omitted one. --tags none removes all tags. Only the owner can change --visibility. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "body",
+      "description",
+      "file",
+      "id",
+      "name",
+      "tags",
+      "visibility"
+    ]
+  },
+  {
     "name": "auth client-credentials delete",
     "family": "auth",
     "summary": "Delete a machine-to-machine client credential.",

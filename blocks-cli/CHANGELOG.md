@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.14.0
+
+### Added
+
+- **`blocks agents *`: AI agents from the terminal** (30 commands over blocks-agents,
+  `/agents/v4/*`, with the impersonated project token):
+  - agents: `list`, `get`, `create`, `update`, `configure`, `enable`, `disable`, `archive`,
+    `unarchive`, `publish`, `delete`, `restore`, `ask`, `soul get|set|clear`;
+  - what they can use: `models list`, `guardrails list`;
+  - knowledge: `kb folders list|create|update|delete|agents`, `kb list`,
+    `kb add-text|add-link|add-qa`, `kb update`, `kb delete`, `kb test`.
+
+  `update` and `configure` read the agent first and merge: the server erases an omitted
+  description or tag list, and replaces the model, retrieval, memory and sandbox settings
+  whole. `publish` is a GET that writes, so it takes `--dry-run`/`--yes` like any other
+  mutation. `ask` needs `--yes` because it spends AI credits and the agent may use its
+  tools. Failures the service reports inside a 200 answer (`is_success`/`success: false`)
+  fail the command.
+- `npm run verify:endpoints` checks `/agents/v4/*` calls against the FastAPI routes of a
+  sibling `blocks-agents` checkout.
+
 ## 0.13.1
 
 ### Changed
