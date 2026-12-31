@@ -124,6 +124,7 @@ import { logout } from "./commands/logout.js";
 import { newWeb } from "./commands/new/web.js";
 import { createProject } from "./commands/projects/create.js";
 import { getProject } from "./commands/projects/get.js";
+import { linkRepoProject } from "./commands/projects/link-repo.js";
 import { listProjects } from "./commands/projects/list.js";
 import { releaseBuildsList } from "./commands/release/builds/list.js";
 import { releaseDeploy } from "./commands/release/deploy.js";
@@ -332,6 +333,7 @@ const commands: Partial<Record<string, CommandHandler>> = {
   "instance:export": instanceExport,
   "instance:import": instanceImport,
   "projects:create": createProject,
+  "projects:link-repo": linkRepoProject,
   "projects:list": listProjects,
   "use": useProject,
   "deselect": deselectProject,
@@ -960,6 +962,17 @@ Projects:
     omitted. Pass --deployment to also include the environment, tenantGroupId,
     and linked repo assets (from Project/GetAsset) that 'release deploy' uses
     to resolve its target. Read-only.
+
+  blocks projects link-repo [tenantId] --repo <owner/name> [--search <s>]
+                    [--yes] [--dry-run] [--json]
+    Link a GitHub repository to a project as a deployable asset via
+    /os/v4/Project/AddAsset -- the step 'release deploy' needs before it can
+    resolve a repo, previously only doable from the portal. The repo must be
+    visible to the connected GitHub account ('blocks github connect'); it is
+    matched by exact owner/name through the Github/repos search. The link is
+    group-wide: the server writes it to every environment in the project group
+    and registers a platform subdomain, so it confirms first. Reports whether
+    the repo was Added, Updated, Restored, or Unchanged. Mutating.
 
   blocks use <project-tenant-id>
     Pin the selected project tenant to this workspace's blocks.json (the nearest

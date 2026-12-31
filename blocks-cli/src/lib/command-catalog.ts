@@ -4163,6 +4163,21 @@ export const commandCatalog: readonly CommandEntry[] = [
     ]
   },
   {
+    "name": "projects link-repo",
+    "family": "projects",
+    "summary": "Link a GitHub repository to a project as a deployable asset via /os/v4/Project/AddAsset -- the step 'release deploy' needs before it can resolve a repo.",
+    "positional": "[tenantId]",
+    "details": "The repo must be visible to the connected GitHub account ('blocks github connect'); it is matched by exact owner/name through the Github/repos search, and its GitHub numeric id, full_name, and html_url are sent as the asset Resource exactly as the portal does. The link is group-wide: the server writes it to every environment in the project group (keyed by tenantGroupId, resolved from Project/Gets) and registers a platform subdomain, so it confirms first and reports whether the repo was Added, Updated, Restored, or Unchanged. A missing GitHub connection is github_not_connected, an unknown repo is repo_not_found with near-matches, and a role without 'repositories::add' is permission_required. Mutating.",
+    "scope": "project",
+    "mutating": true,
+    "flags": [
+      "page-size",
+      "provider",
+      "repo",
+      "search"
+    ]
+  },
+  {
     "name": "projects list",
     "family": "projects",
     "summary": "List accessible Blocks projects via /os/v4/Project/Gets.",

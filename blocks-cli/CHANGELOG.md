@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.15.0
+
+### Added (projects)
+
+- **`blocks projects link-repo [tenantId] --repo <owner/name>`** links a GitHub repository
+  to a project as a deployable asset (`POST /os/v4/Project/AddAsset`). This closes the one
+  gap that still forced a trip to the Blocks portal before `release deploy` could run: the
+  CLI could already connect a GitHub account (`github connect`) and read linked assets
+  (`projects get --deployment`), but not create the link. The repo is matched by exact
+  `owner/name` against the connected account's repositories (the same `Github/repos` search
+  the portal's picker uses), and its GitHub numeric id, `full_name`, and `html_url` are sent
+  as the asset `Resource` -- exactly as the portal does, so the id the server base26-encodes
+  into the repo's per-environment subdomain stays stable across renames. The link is
+  group-wide: the server writes it to every environment in the project group (keyed by
+  `tenantGroupId`, resolved from `Project/Gets`) and registers a platform subdomain, so the
+  command confirms first and reports whether the repo was `Added`, `Updated`, `Restored`, or
+  `Unchanged`. A missing GitHub connection is reported as `github_not_connected` (run
+  `github connect`); an unknown repo as `repo_not_found` with near-matches; a role without
+  `repositories::add` as `permission_required`.
+
 ## 0.13.1
 
 ### Changed

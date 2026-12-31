@@ -76,6 +76,11 @@
     "positional": "[tenantId]",
     "details": "Uses selected project when tenantId is omitted. Pass --deployment to also include the environment, tenantGroupId, and linked repo assets (from Project/GetAsset) that 'release deploy' uses to resolve its target. Read-only."
   },
+  "projects link-repo": {
+    "summary": "Link a GitHub repository to a project as a deployable asset via /os/v4/Project/AddAsset -- the step 'release deploy' needs before it can resolve a repo.",
+    "positional": "[tenantId]",
+    "details": "The repo must be visible to the connected GitHub account ('blocks github connect'); it is matched by exact owner/name through the Github/repos search, and its GitHub numeric id, full_name, and html_url are sent as the asset Resource exactly as the portal does. The link is group-wide: the server writes it to every environment in the project group (keyed by tenantGroupId, resolved from Project/Gets) and registers a platform subdomain, so it confirms first and reports whether the repo was Added, Updated, Restored, or Unchanged. A missing GitHub connection is github_not_connected, an unknown repo is repo_not_found with near-matches, and a role without 'repositories::add' is permission_required. Mutating."
+  },
   "use": {
     "summary": "Pin the selected project tenant to this workspace's blocks.json and the resolved account, then immediately impersonate it.",
     "positional": "<project-tenant-id>",
